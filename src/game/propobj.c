@@ -84,6 +84,38 @@
 #include "system.h"
 #endif
 
+#ifndef PLATFORM_N64
+/**
+ * A TV screen writes its display list into the frame's master display list and leaves a
+ * pointer to it in the model (rwdata->gdl), which the hit tests then walk. That memory is
+ * only good for this frame and the next. In a network game it is worse: the views of the
+ * other players are drawn and then thrown away, and the same memory is written over within
+ * the frame. Walking what was left there crashed the host when a player aimed at a monitor.
+ *
+ * So the list starts with a tag that carries the frame it was written in, and nothing
+ * trusts the pointer unless the tag is still there and recent. Lists are written front to
+ * back, so if the tag survived, so did the list behind it.
+ */
+#define OBJDL_TAG(swaps) ((((uintptr_t)0x54565343) << 32) | (u32)(swaps))
+
+static bool objDlIsLive(Gfx *gdl)
+{
+	static u32 numstale = 0;
+
+	if ((u8)gdl->dma.cmd == G_NOOP
+			&& (gdl->words.w1 == OBJDL_TAG(g_GfxNumSwaps) || gdl->words.w1 == OBJDL_TAG(g_GfxNumSwaps - 1))) {
+		return true;
+	}
+
+	// say so now and then: this used to be a crash
+	if ((numstale++ % 3600) == 0) {
+		sysLogPrintf(LOG_NOTE | LOGFLAG_NOCON, "hit test: skipped a TV screen's stale display list (%u so far)", numstale);
+	}
+
+	return false;
+}
+#endif
+
 void rng2SetSeed(u32 seed);
 
 struct weaponobj *g_Proxies[30];
@@ -2941,7 +2973,12 @@ bool func0f06bea0(struct model *model, struct modelnode *endnode, struct modelno
 				rwdata = modelGetNodeRwData(model, node);
 
 				if (rwdata->gdl != NULL) {
-					if (rwdata->gdl == rodata->dl.opagdl) {
+#ifndef PLATFORM_N64
+					const bool stale = rwdata->gdl != rodata->dl.opagdl && !objDlIsLive(rwdata->gdl);
+#else
+					const bool stale = false;
+#endif
+					if (rwdata->gdl == rodata->dl.opagdl || stale) {
 						s4 = (Gfx *)((uintptr_t)rodata->dl.colours + ((uintptr_t)UNSEGADDR(rodata->dl.opagdl) & 0xffffff));
 					} else {
 						s4 = rwdata->gdl;
@@ -2951,7 +2988,7 @@ bool func0f06bea0(struct model *model, struct modelnode *endnode, struct modelno
 						s6 = (Gfx *)((uintptr_t)rodata->dl.colours + ((uintptr_t)UNSEGADDR(rodata->dl.xlugdl) & 0xffffff));
 					}
 
-					vertices = rwdata->vertices;
+					vertices = stale ? rodata->dl.vertices : rwdata->vertices;
 				}
 			}
 			break;
@@ -13338,6 +13375,10 @@ Gfx *tvscreenRender(struct model *model, struct modelnode *node, struct tvscreen
 
 		// Set up everything for rendering
 		rwdata->dl.gdl = gdl;
+#ifndef PLATFORM_N64
+		// see objDlIsLive
+		gDPNoOpTag(gdl++, OBJDL_TAG(g_GfxNumSwaps));
+#endif
 		rwdata->dl.vertices = vertices;
 		rwdata->dl.colours = colours;
 
@@ -15144,7 +15185,12 @@ bool func0f0849dc(struct model *model, struct modelnode *nodearg, struct coord *
 				struct modelrwdata_dl *rwdata = modelGetNodeRwData(model, node);
 
 				if (rwdata->gdl != NULL) {
-					if (rwdata->gdl == rodata->opagdl) {
+#ifndef PLATFORM_N64
+					const bool stale = rwdata->gdl != rodata->opagdl && !objDlIsLive(rwdata->gdl);
+#else
+					const bool stale = false;
+#endif
+					if (rwdata->gdl == rodata->opagdl || stale) {
 						s3 = (Gfx *)((uintptr_t)rodata->colours + ((uintptr_t)UNSEGADDR(rodata->opagdl) & 0xffffff));
 					} else {
 						s3 = rwdata->gdl;
@@ -15154,7 +15200,7 @@ bool func0f0849dc(struct model *model, struct modelnode *nodearg, struct coord *
 						s5 = (void *)((uintptr_t)rodata->colours + ((uintptr_t)UNSEGADDR(rodata->xlugdl) & 0xffffff));
 					}
 
-					vertices = rwdata->vertices;
+					vertices = stale ? rodata->vertices : rwdata->vertices;
 				}
 			}
 			break;
