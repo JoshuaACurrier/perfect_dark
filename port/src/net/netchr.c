@@ -825,8 +825,24 @@ static void netchrApplyAnim(struct chrdata *chr, const struct netchrsnap *s, f32
 	}
 	frame = netchrClampFrame(frame, numframes);
 
+	// Has it already run to its end on the host? A blend from the old pose only moves on
+	// while the animation plays. Started on one that is over (a guard who fell before we
+	// joined, or while our packets were lost), it never finished: the body stood in its
+	// old pose at the place where the corpse lies, sunk into the floor to the waist.
+	const bool ended = !(s->flags & NCF_LOOPING)
+		&& (s->speed == 0.f || frame >= last - 0.5f || (s->endframe >= 0.f && frame >= s->endframe - 0.5f));
+
 	if (anim->animnum != s->animnum || anim->flip != flip) {
-		modelSetAnimation(model, s->animnum, flip, frame, s->speed, 8.f);
+		modelSetAnimation(model, s->animnum, flip, frame, s->speed, ended ? 0.f : 8.f);
+	} else if (ended) {
+		const f32 framediff = anim->frame - frame;
+		if (framediff > 0.5f || framediff < -0.5f) {
+			modelSetAnimFrame(model, frame);
+		}
+		if (anim->fracmerge != 0.f) {
+			anim->timemerge = 0.f;
+			anim->fracmerge = 0.f;
+		}
 	} else {
 		const f32 framediff = anim->frame - frame;
 		if (framediff > NETCHR_FRAME_TOLERANCE || framediff < -NETCHR_FRAME_TOLERANCE) {
