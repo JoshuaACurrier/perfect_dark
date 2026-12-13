@@ -80,6 +80,19 @@ static void crashStackTrace(char *msg, PEXCEPTION_POINTERS exinfo)
 	if (SymGetLineFromAddr64(process, (uintptr_t)exinfo->ExceptionRecord->ExceptionAddress, &disp, &line)) {
 		CRASH_MSG(": %s:%lu+%lu", line.FileName, line.LineNumber, disp);
 	}
+	if (exinfo->ExceptionRecord->ExceptionCode == EXCEPTION_ACCESS_VIOLATION && exinfo->ExceptionRecord->NumberParameters >= 2) {
+		// what it tried to touch: tells a null or small-offset pointer from a wild one
+		const ULONG_PTR kind = exinfo->ExceptionRecord->ExceptionInformation[0];
+		CRASH_MSG("\nACCESS: %s %p", kind == 0 ? "read of" : (kind == 1 ? "write to" : "execute at"),
+			(void *)exinfo->ExceptionRecord->ExceptionInformation[1]);
+	}
+#ifdef PLATFORM_X86_64
+	CRASH_MSG("\nREGS: rax %016llx rbx %016llx rcx %016llx rdx %016llx\n      rsi %016llx rdi %016llx rbp %016llx rsp %016llx\n      r8  %016llx r9  %016llx r10 %016llx r11 %016llx\n      r12 %016llx r13 %016llx r14 %016llx r15 %016llx",
+		(unsigned long long)context.Rax, (unsigned long long)context.Rbx, (unsigned long long)context.Rcx, (unsigned long long)context.Rdx,
+		(unsigned long long)context.Rsi, (unsigned long long)context.Rdi, (unsigned long long)context.Rbp, (unsigned long long)context.Rsp,
+		(unsigned long long)context.R8, (unsigned long long)context.R9, (unsigned long long)context.R10, (unsigned long long)context.R11,
+		(unsigned long long)context.R12, (unsigned long long)context.R13, (unsigned long long)context.R14, (unsigned long long)context.R15);
+#endif
 	CRASH_MSG("\nMODULE: [%p]\n", crashGetModuleBase(exinfo->ExceptionRecord->ExceptionAddress));
 	CRASH_MSG("MAIN MODULE: [%p]\n", crashGetModuleBase(crashInit));
 	CRASH_MSG("\nBACKTRACE:\n");
@@ -144,6 +157,25 @@ static long __stdcall crashHandler(PEXCEPTION_POINTERS exinfo)
 	if (!sysLogIsOpen()) {
 		FILE *f = fopen(CRASH_LOG_FNAME, "wb");
 		if (f) {
+			fprintf(f, "Crash!\n\n%s", msg);
+			fclose(f);
+		}
+	}
+
+	// The log is replaced on the next start and its copy (.prev) on the one after, so a
+	// crash was lost by the time anyone asked for it. Keep the trace in a file of its own,
+	// named by the time, next to the log.
+	if (sysLogIsOpen()) {
+		SYSTEMTIME st;
+		GetLocalTime(&st);
+		char path[2048 + 64];
+		snprintf(path, sizeof(path), "%s.crash-%04d%02d%02d-%02d%02d%02d.txt", sysLogGetPath(),
+			st.wYear, st.wMonth, st.wDay, st.wHour, st.wMinute, st.wSecond);
+		FILE *f = fopen(path, "wb");
+		if (f) {
+#ifdef VERSION_HASH
+			fprintf(f, "version: " VERSION_BRANCH " " VERSION_HASH " (" VERSION_TARGET ")\n");
+#endif
 			fprintf(f, "Crash!\n\n%s", msg);
 			fclose(f);
 		}

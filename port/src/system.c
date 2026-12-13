@@ -182,6 +182,11 @@ s32 sysLogIsOpen(void)
 	return (logPath[0] != '\0');
 }
 
+const char *sysLogGetPath(void)
+{
+	return logPath;
+}
+
 void sysLogPrintf(s32 level, const char *fmt, ...)
 {
 	static const char *prefix[3] = {
