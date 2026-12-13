@@ -2198,9 +2198,19 @@ void bmoveProcessInput(bool allowc1x, bool allowc1y, bool allowc1buttons, bool i
 
 			cam0f0b4eb8(&spa0, crosspos, eraserfov, g_Vars.currentplayer->c_perspaspect);
 
-			if (crosspos[0] < (camGetScreenLeft() + camGetScreenWidth() * 0.5f) - 20.0f) {
+#ifndef PLATFORM_N64
+			// The sight stops turning once the target is within 20 pixels of the middle.
+			// Those are pixels of a screen that is always 320 wide, so on a wide display
+			// they cover a wider angle and the sight stopped well short of the target
+			// (about two body widths at 21:9). Keep the angle the 4:3 game had.
+			const f32 seekdeadx = 20.0f * (SCREEN_ASPECT / videoGetAspect());
+#else
+			const f32 seekdeadx = 20.0f;
+#endif
+
+			if (crosspos[0] < (camGetScreenLeft() + camGetScreenWidth() * 0.5f) - seekdeadx) {
 				movedata.aimturnleftspeed = 0.25f;
-			} else if (crosspos[0] > camGetScreenLeft() + camGetScreenWidth() * 0.5f + 20.0f) {
+			} else if (crosspos[0] > camGetScreenLeft() + camGetScreenWidth() * 0.5f + seekdeadx) {
 				movedata.aimturnrightspeed = 0.25f;
 			}
 
