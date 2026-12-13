@@ -14,6 +14,7 @@ script their input, and compare what each copy thinks the world looks like.
 | `winshot.ps1` | Screenshots each game window (not the desktop); skips hung windows. |
 | `sendkey.ps1` | Sends a key press to the game windows without focusing them. |
 | `gdbhost.sh` | Runs the host under gdb with a client connecting, and prints the backtrace if it crashes. |
+| `cooptest.sh` | `[-a] [-g] [-j SECS] STAGE SECS NCLIENTS`: a co-op mission (`-a`: counter-op) with scripted buddies, from the start or joining SECS seconds in (`-j`), the host under gdb with `-g`. Prints trouble lines and a desync summary per client, and keeps any crash log in `pd-data/crashlogs`. |
 
 ## Game flags (see `port/src/net/netauto.c`)
 
@@ -33,6 +34,7 @@ script their input, and compare what each copy thinks the world looks like.
 | `--net-coop STAGE`, `--net-difficulty N` | Host: start a co-op mission instead (e.g. `0x30` Defection; 0 Agent, 1 Special Agent, 2 Perfect Agent). With `--net-autostart 1` the host starts alone and a copy started later joins the running mission: give both `--net-dump` and compare with `desync.py`; the host logs `NET: snapshot for client ...`, both log `NET: objectives: ...` and `NET: object state: ...`. |
 | `--net-anti STAGE` | Host: start a counter-operative mission instead (the host is Joanna, every client a guard). Compare the `NET: counter-op:` lines: `player N takes over guard G (syncid S)` on the host, `player M is now guard syncid S` on each client. |
 | `--net-antikill SECS` | Host: kill every counter-operative (or, in co-op, every buddy) every SECS seconds, so they take over new guards or respawn (scripted players press fire, which respawns them). |
+| `--net-bondkill SECS` | Host: in co-op or counter-op, a buddy kills the host's own player every SECS seconds (the host comes back by taking half the buddy's health, until the buddy has too little left). |
 | `--net-autoabort SECS` | Host: abort the mission after SECS seconds, to test the end screens. |
 | `--net-rounds N` | Host: auto-start up to N matches in a row; after each one ends the host skips its end screens and goes back to the lobby after 5 s. `--net-sims` simulants are only created for the first match, so later ones show whether the setup carried over. |
 | `--net-hudtest` | Keeps the hit marker up and labels characters CLEAR/HALF/HIDDEN (sound line of sight). Also: three seconds into the lobby each copy says a chat line and the client marks itself ready, and five seconds into the match each says another, so screenshots show the player list, chat, score bar and kill feed. Start with `--net-autostart 3` and two copies to stay in the lobby. |

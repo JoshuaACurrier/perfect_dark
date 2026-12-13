@@ -21,6 +21,7 @@
 //   --net-breakglass SECS    (host) break every pane of glass in the stage at SECS; every copy given this
 //                            flag logs how many panes are whole, to compare
 //   --net-autoalarm SECS     (host) alarm and a 60 s countdown on at SECS, both off at 2*SECS
+//   --net-bondkill SECS      (host) in co-op or counter-op, a buddy kills the host's player every SECS seconds
 //   --net-cheats MASK        (host) turn on these cheats (bit = CHEAT_* number; 64-bit, e.g. 0x4 invincible)
 //   --net-autopilot [SEED]   drive the local player with scripted input
 //   --net-aimtest            (host) everyone spawns with a CMP150 and there is no score limit; with
@@ -96,6 +97,7 @@ static s32 g_NetAutoRounds = 1;
 static u32 g_NetAutoMatchTicks = 0;
 static s32 g_NetAutoKillSecs = 0;
 static s32 g_NetAutoAntiKillSecs = 0;
+static s32 g_NetAutoBondKillSecs = 0;
 static s32 g_NetAutoHudTest = 0;
 static s32 g_NetAutoTeams = 0;
 static s32 g_NetAutoAlarmSecs = 0;
@@ -140,6 +142,7 @@ void netAutoInit(void)
 	g_NetAutoRounds = sysArgGetInt("--net-rounds", 1);
 	g_NetAutoKillSecs = sysArgGetInt("--net-autokill", 0);
 	g_NetAutoAntiKillSecs = sysArgGetInt("--net-antikill", 0);
+	g_NetAutoBondKillSecs = sysArgGetInt("--net-bondkill", 0);
 	g_NetAutoHudTest = sysArgCheck("--net-hudtest");
 	g_NetAutoTeams = sysArgCheck("--net-teams");
 	g_NetAutoAimTest = sysArgCheck("--net-aimtest");
@@ -623,6 +626,43 @@ static void netAutoTickAntiKill(void)
 	setCurrentPlayerNum(prevplayernum);
 }
 
+/* bondkill: the host's own player (Joanna) is killed by a buddy every few seconds */
+
+static void netAutoTickBondKill(void)
+{
+	static u32 nextkill = 0;
+
+	if (g_NetMode != NETMODE_SERVER || g_NetAutoBondKillSecs <= 0 || (g_Vars.antiplayernum < 0 && g_Vars.coopplayernum < 0)
+			|| !g_NetLocalClient || g_NetLocalClient->state != CLSTATE_GAME || g_Vars.tickmode != TICKMODE_NORMAL) {
+		return;
+	}
+
+	if (!nextkill) {
+		nextkill = g_NetAutoGameTicks + (u32)g_NetAutoBondKillSecs * 60;
+	}
+	if (g_NetAutoGameTicks < nextkill) {
+		return;
+	}
+	nextkill = g_NetAutoGameTicks + (u32)g_NetAutoBondKillSecs * 60;
+
+	s32 shooter = -1;
+	for (s32 p = 0; p < MAX_PLAYERS; ++p) {
+		struct player *pl = g_Vars.players[p];
+		if (pl && pl != g_Vars.bond && pl->prop && !pl->isdead) {
+			shooter = p;
+			break;
+		}
+	}
+
+	if (shooter >= 0 && g_Vars.bond && g_Vars.bond->prop && !g_Vars.bond->isdead) {
+		const s32 prevplayernum = g_Vars.currentplayernum;
+		sysLogPrintf(LOG_NOTE, "NET: bondkill: player %d kills player %d", shooter, g_Vars.bondplayernum);
+		setCurrentPlayerNum(g_Vars.bondplayernum);
+		playerDieByShooter(shooter, true);
+		setCurrentPlayerNum(prevplayernum);
+	}
+}
+
 /* autoalarm: exercise the mission state sync */
 
 static void netAutoTickAlarm(void)
@@ -732,6 +772,7 @@ void netAutoTick(void)
 	netAutoTickDump();
 	netAutoTickKill();
 	netAutoTickAntiKill();
+	netAutoTickBondKill();
 	netAutoTickAlarm();
 	netAutoTickGlass();
 	netAutoTickQuit();
