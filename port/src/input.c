@@ -76,6 +76,7 @@ static char bindStrs[MAXCONTROLLERS][CK_TOTAL_COUNT][MAX_BIND_STR];
 static s32 fakeControllers = 0;
 static s32 firstController = 0;
 static s32 connectedMask = 0;
+static s32 noGamepads = 0; // --no-gamepads: keyboard and mouse only (two copies on one PC)
 
 static s32 numJoysticks = 0;
 
@@ -474,6 +475,10 @@ static inline void inputInitAllControllers(void)
 
 	connectedMask = 1; // always report first controller as connected
 
+	if (noGamepads) {
+		return;
+	}
+
 	// first try to assign the controllers that we had last time
 	// we're still free to check by device index before any controller device events fire
 	for (s32 cidx = 0; cidx < INPUT_MAX_CONTROLLERS; ++cidx) {
@@ -512,6 +517,9 @@ static int inputEventFilter(void *data, SDL_Event *event)
 {
 	switch (event->type) {
 		case SDL_CONTROLLERDEVICEADDED:
+			if (noGamepads) {
+				break;
+			}
 			for (s32 i = firstController; i < INPUT_MAX_CONTROLLERS; ++i) {
 				if (!pads[i]) {
 					pads[i] = SDL_GameControllerOpen(event->cdevice.which);
@@ -731,6 +739,14 @@ static inline void inputLoadBinds(void)
 
 s32 inputInit(void)
 {
+	noGamepads = sysArgCheck("--no-gamepads");
+
+	// --gamepad-background: keep reading controllers while another window has focus,
+	// so one copy can be played on a controller while a second one has the keyboard
+	if (sysArgCheck("--gamepad-background")) {
+		SDL_SetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS, "1");
+	}
+
 	// Set SDL hints before initializing the controller subsystem.
 	if (useHIDAPI) {
 #if SDL_VERSION_ATLEAST(2, 0, 12)

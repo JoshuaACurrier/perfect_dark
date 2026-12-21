@@ -64,6 +64,9 @@ for dll in SDL2.dll libz-1.dll libgcc_s_seh-1.dll libwinpthread-1.dll; do
 	cp "$MINGW/$dll" "$REL/"
 done
 cp "$ROOT/tools/nettest/Update.ps1" "$REL/"
+cp "$ROOT/tools/nettest/PlayTwo.ps1" "$REL/"
+# PlayTwo.bat only starts PlayTwo.ps1 (which does the update check), so replacing it is safe
+printf '@echo off\r\ncd /d "%%~dp0"\r\npowershell -NoProfile -ExecutionPolicy Bypass -File PlayTwo.ps1\r\n' > "$REL/PlayTwo.bat"
 
 cat > "$REL/README.txt" <<EOF
 Perfect Dark Online
@@ -83,6 +86,11 @@ in this folder.
 
 Alt+Enter toggles fullscreen. T types a chat line, hold Tab for the scoreboard,
 ~ opens the console, F9 shows network stats.
+
+To try a mode alone first, run PlayTwo.bat: it opens two copies side by side,
+the right one joining the left. Play the left one with keyboard and mouse and
+the right one with a controller (no need to click it). Each keeps its own save
+and settings in two-host and two-pad in this folder.
 
 Optional HD textures: get texture-packs.zip from Josh, put it next to this
 folder, right-click it and choose Extract All. You should end up with a folder
@@ -105,7 +113,7 @@ EOF
 	for n in "${NOTES[@]+"${NOTES[@]}"}"; do
 		echo "note $n"
 	done
-	for f in pd.x86_64.exe SDL2.dll libz-1.dll libgcc_s_seh-1.dll libwinpthread-1.dll Update.ps1 README.txt; do
+	for f in pd.x86_64.exe SDL2.dll libz-1.dll libgcc_s_seh-1.dll libwinpthread-1.dll Update.ps1 README.txt PlayTwo.ps1 PlayTwo.bat; do
 		echo "file $f $(sha256sum "$REL/$f" | cut -d' ' -f1) $(stat -c %s "$REL/$f")"
 	done
 } > "$REL/manifest.txt"
@@ -114,7 +122,7 @@ EOF
 STAGE="$OUT/.stage/$NAME"
 rm -rf "$OUT/.stage"
 mkdir -p "$STAGE/data"
-for f in pd.x86_64.exe SDL2.dll libz-1.dll libgcc_s_seh-1.dll libwinpthread-1.dll Update.ps1 README.txt; do
+for f in pd.x86_64.exe SDL2.dll libz-1.dll libgcc_s_seh-1.dll libwinpthread-1.dll Update.ps1 README.txt PlayTwo.ps1 PlayTwo.bat; do
 	cp "$REL/$f" "$STAGE/"
 done
 printf 'build %s\r\ncommit %s\r\n' "$BUILD" "$HASH" > "$STAGE/version.txt"
@@ -137,7 +145,7 @@ cp "$REL/$NAME.zip" "$OUT/$NAME.zip"
 
 # the folder to play from: replace the program files, leave everything else alone
 mkdir -p "$PLAY/data"
-for f in pd.x86_64.exe SDL2.dll libz-1.dll libgcc_s_seh-1.dll libwinpthread-1.dll Update.ps1 README.txt version.txt Play.bat; do
+for f in pd.x86_64.exe SDL2.dll libz-1.dll libgcc_s_seh-1.dll libwinpthread-1.dll Update.ps1 README.txt PlayTwo.ps1 PlayTwo.bat version.txt Play.bat; do
 	cp "$STAGE/$f" "$PLAY/"
 done
 [ -e "$PLAY/data/pd.ntsc-final.z64" ] || cp "$STAGE/data/PUT-YOUR-ROM-HERE.txt" "$PLAY/data/"

@@ -20,6 +20,9 @@ script their input, and compare what each copy thinks the world looks like.
 
 | Flag | Meaning |
 |---|---|
+| `--no-gamepads` | Ignore controllers (keyboard and mouse only). |
+| `--gamepad-background` | Keep reading controllers while another window has focus. |
+| `--window-x X`, `--window-y Y` | Where the window opens. |
 | `--logfile PATH` | Write the log to PATH (implies `--log`). |
 | `--profile N` / `--profile-name NAME` | Load agent N; creates one if the save dir is empty. |
 | `--net-name NAME` | Local player name. |
@@ -76,4 +79,5 @@ python3 tools/nettest/desync.py $O/host/dump.csv $O/client1/dump.csv
 |---|---|
 | `package.sh [--textures] [-n "note"]...` | Builds, then updates `../pd-data/dist/PerfectDarkOnline/` in place (program files only: a ROM, save and settings in it stay), makes `PerfectDarkOnline.zip` for first installs, and `dist/release/` with every program file plus `manifest.txt` (build number = commit count, commit, protocol, notes, SHA-256 and size per file). The shipped exe is stripped; the full one goes to `../pd-data/symbols/pd-<commit>.exe` for reading crash addresses with `addr2line`. |
 | `publish.sh` | Uploads `dist/release/` as release `online-<build>` on the fork (never upstream) and marks it latest. Refuses if the folder holds a ROM, save, settings or textures, if the packaged commit isn't HEAD, or if it isn't pushed. Publishing is public: ask Josh first. |
+| `PlayTwo.ps1` / `PlayTwo.bat` | Shipped in the folder. Opens two copies side by side on this PC, the right one joining the left (`--host` / `--connect 127.0.0.1`): the left on keyboard and mouse (`--no-gamepads`), the right on a controller that works without focus (`--gamepad-background`, mouse off). Each copy has its own save dir (`two-host`, `two-pad`, seeded once from the folder's pd.ini and saves) and log; the window size is set for the screen each run. `-NoUpdate` skips the update check. |
 | `Update.ps1` | Shipped in the folder; `Play.bat` runs it before the game. Reads `manifest.txt` from the latest release, and if its build number is higher than `version.txt`, downloads the files whose hash differs, verifies them, and swaps them in. `PD_UPDATE_URL` points it somewhere else (tested with `python -m http.server` over a copy of `dist/release`). |

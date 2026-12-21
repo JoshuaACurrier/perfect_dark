@@ -107,7 +107,7 @@ static void gfx_sdl_init(const struct GfxWindowInitSettings *set) {
     int posX = set->x;
     int posY = set->y;
     int display_in_use = SDL_GetWindowDisplayIndex(wnd);
-    if (display_in_use < 0) { // Fallback to default if out of bounds
+    if (display_in_use < 0 && !sysArgCheck("--window-x")) { // Fallback to default if out of bounds
         posX = SDL_WINDOWPOS_UNDEFINED;
         posY = SDL_WINDOWPOS_UNDEFINED;
     }
