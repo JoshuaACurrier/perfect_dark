@@ -80,6 +80,7 @@ struct netchrsnap {
 	s16 animnum;
 	s8 actiontype;
 	u8 flags;
+	u8 hostidle;        // client: the host isn't moving this animation on (see netchrApplyAnim)
 };
 
 struct netchr {
@@ -698,6 +699,16 @@ u32 netmsgSvcChrMoveRead(struct netbuf *src, struct netclient *srccl)
 			}
 		}
 
+		// The host only plays a guard's animation while its own player can see him (to save
+		// time, like the original game); otherwise the frame stays put while the speed says it
+		// plays. Going by the frame, we'd restart the walk every time a snapshot came in.
+		if (nc->count && snap.speed != 0.f) {
+			const struct netchrsnap *prev = &nc->hist[nc->head];
+			if (prev->animnum == snap.animnum && netchrAbs(prev->frame - snap.frame) < 0.001f) {
+				snap.hostidle = 1;
+			}
+		}
+
 		nc->head = (nc->head + 1) % NETCHR_HIST;
 		nc->hist[nc->head] = snap;
 		if (nc->count < NETCHR_HIST) {
@@ -830,10 +841,15 @@ static void netchrApplyAnim(struct chrdata *chr, const struct netchrsnap *s, f32
 	// joined, or while our packets were lost), it never finished: the body stood in its
 	// old pose at the place where the corpse lies, sunk into the floor to the waist.
 	const bool ended = !(s->flags & NCF_LOOPING)
-		&& (s->speed == 0.f || frame >= last - 0.5f || (s->endframe >= 0.f && frame >= s->endframe - 0.5f));
+		&& (frame >= last - 0.5f || (s->endframe >= 0.f && frame >= s->endframe - 0.5f));
 
 	if (anim->animnum != s->animnum || anim->flip != flip) {
 		modelSetAnimation(model, s->animnum, flip, frame, s->speed, ended ? 0.f : 8.f);
+	} else if (s->hostidle) {
+		// the host isn't playing it (see netmsgSvcChrMoveRead): let ours play on by itself
+		if (anim->speed != s->speed) {
+			modelSetAnimSpeed(model, s->speed, 0);
+		}
 	} else if (ended) {
 		const f32 framediff = anim->frame - frame;
 		if (framediff > 0.5f || framediff < -0.5f) {
@@ -1005,9 +1021,17 @@ void netchrPuppetTick(struct chrdata *chr)
 	// keep the client's own idea of what the chr is doing simple and safe:
 	// the animation comes from the server anyway
 	if (cur.flags & NCF_DEAD) {
-		if (chr->actiontype != ACT_DIE && chr->actiontype != ACT_DEAD) {
-			memset(&chr->act_dead, 0, sizeof(chr->act_dead));
-			chr->actiontype = ACT_DEAD;
+		// ACT_DIE while the host's chr is still falling: the game only plays the animation
+		// of a dying chr, not a dead one, so as ACT_DEAD the fall never played and the body
+		// sank into the floor in its standing pose
+		const s32 want = (cur.actiontype == ACT_DIE) ? ACT_DIE : ACT_DEAD;
+		if (chr->actiontype != want) {
+			if (want == ACT_DIE) {
+				memset(&chr->act_die, 0, sizeof(chr->act_die));
+			} else {
+				memset(&chr->act_dead, 0, sizeof(chr->act_dead));
+			}
+			chr->actiontype = want;
 		}
 	} else if (chr->actiontype != ACT_STAND) {
 		memset(&chr->act_stand, 0, sizeof(chr->act_stand));
