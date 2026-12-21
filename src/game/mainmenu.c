@@ -51,6 +51,8 @@ extern MenuItemHandlerResult menuhandlerJoinGame(s32 operation, struct menuitem 
 extern MenuItemHandlerResult menuhandlerJoinStart(s32 operation, struct menuitem *item, union handlerdata *data);
 extern MenuItemHandlerResult menuhandlerHostGame(s32 operation, struct menuitem *item, union handlerdata *data);
 extern MenuItemHandlerResult menuhandlerHostStart(s32 operation, struct menuitem *item, union handlerdata *data);
+extern MenuItemHandlerResult menuhandlerHostCoop(s32 operation, struct menuitem *item, union handlerdata *data);
+extern MenuItemHandlerResult menuhandlerHostAnti(s32 operation, struct menuitem *item, union handlerdata *data);
 #endif
 
 char *menuTextCurrentStageName(struct menuitem *item)
@@ -5099,7 +5101,13 @@ MenuDialogHandlerResult menudialogMainMenu(s32 operation, struct menudialogdef *
 			g_NetJoinLatch = false;
 		} else if (g_NetHostLatch) {
 			menuhandlerHostGame(MENUOP_SET, NULL, NULL);
-			menuhandlerHostStart(MENUOP_SET, NULL, NULL);
+			if (g_NetHostLatch == 2) {
+				menuhandlerHostCoop(MENUOP_SET, NULL, NULL);
+			} else if (g_NetHostLatch == 3) {
+				menuhandlerHostAnti(MENUOP_SET, NULL, NULL);
+			} else {
+				menuhandlerHostStart(MENUOP_SET, NULL, NULL);
+			}
 			g_NetHostLatch = false;
 		}
 #endif

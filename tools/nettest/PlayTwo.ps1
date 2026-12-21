@@ -2,6 +2,7 @@
 # counter-op or Combat Sim alone before playing with other people.
 #
 # Left window:  hosts. Keyboard and mouse (it ignores controllers).
+#               With co-op or counter-op it opens the mission list.
 # Right window: joins 127.0.0.1. Controller, which works without clicking it.
 #               No music (sound effects stay), so the two don't play it twice.
 #
@@ -10,15 +11,28 @@
 # same agent and unlocks are there; after that they are left alone except for
 # the window size and position, which are set for your screen each time.
 #
-# Started by PlayTwo.bat. -NoUpdate skips the update check.
+# Started by PlayTwo.bat, which asks what to host: co-op, counter-op or Combat
+# Simulator. -Mode coop|anti|combat skips the question; -NoUpdate skips the
+# update check.
 
-param([switch]$NoUpdate)
+param([switch]$NoUpdate, [string]$Mode = '')
 
 $ErrorActionPreference = 'Stop'
 Set-Location -LiteralPath $PSScriptRoot
 
 if (-not $NoUpdate -and -not (Test-Path noupdate.txt)) {
 	& powershell -NoProfile -ExecutionPolicy Bypass -File Update.ps1
+}
+
+if (-not $Mode) {
+	Write-Host ''
+	Write-Host '  What should the left window host?'
+	Write-Host '    1  Co-Operative mission'
+	Write-Host '    2  Counter-Operative mission (left is Joanna, right is a guard)'
+	Write-Host '    3  Combat Simulator'
+	Write-Host ''
+	$k = Read-Host '  Press 1, 2 or 3 and Enter (just Enter = 1)'
+	$Mode = switch ($k.Trim()) { '2' { 'anti' } '3' { 'combat' } default { 'coop' } }
 }
 
 # real pixels, not scaled ones
@@ -72,7 +86,7 @@ $x2 = $area.Left + [int]($area.Width / 2) + $frameX
 $y = $area.Top + $titleY
 
 $exe = Join-Path $PSScriptRoot 'pd.x86_64.exe'
-Start-Process $exe -ArgumentList @('--savedir', "`"$hostDir`"", '--logfile', "`"$hostDir\pd.log`"", '--profile', '0', '--host',
+Start-Process $exe -ArgumentList @('--savedir', "`"$hostDir`"", '--logfile', "`"$hostDir\pd.log`"", '--profile', '0', '--host', '--host-mode', $Mode,
 	'--net-name', 'Keyboard', '--no-gamepads', '--window-x', "$x1", '--window-y', "$y")
 Start-Sleep -Seconds 5
 Start-Process $exe -ArgumentList @('--savedir', "`"$padDir`"", '--logfile', "`"$padDir\pd.log`"", '--profile', '0', '--connect', '127.0.0.1',

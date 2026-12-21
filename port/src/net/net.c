@@ -500,7 +500,14 @@ void netInit(void)
 	}
 
 	if (sysArgCheck("--host")) {
-		g_NetHostLatch = true;
+		// 1: Combat Simulator setup, 2: pick a co-op mission, 3: pick a counter-op mission
+		const char *mode = sysArgGetString("--host-mode");
+		g_NetHostLatch = 1;
+		if (mode && strcmp(mode, "coop") == 0) {
+			g_NetHostLatch = 2;
+		} else if (mode && strcmp(mode, "anti") == 0) {
+			g_NetHostLatch = 3;
+		}
 	}
 
 	netAutoInit();
