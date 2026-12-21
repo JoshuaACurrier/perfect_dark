@@ -1688,6 +1688,24 @@ u32 netmsgSvcPropDoorWrite(struct netbuf *dst, struct prop *prop, struct netclie
 	return dst->error;
 }
 
+// A mission script put a door straight into its open state (set_door_open, e.g. the lift doors
+// at the end of Investigation's intro), which doesn't go through doorSetMode and so was never
+// sent: the host could walk out and everyone else stayed shut in. Open it there the way a
+// late joiner gets an open door.
+void netmsgDoorOpenedByScript(struct prop *prop)
+{
+	if (g_NetMode != NETMODE_SERVER || !prop || prop->type != PROPTYPE_DOOR || !prop->door) {
+		return;
+	}
+
+	netbufWriteU8(&g_NetMsgRel, SVC_PROP_DOOR);
+	netbufWritePropPtr(&g_NetMsgRel, prop);
+	netbufWriteU8(&g_NetMsgRel, NET_NULL_CLIENT);
+	netbufWriteS8(&g_NetMsgRel, DOORMODE_OPENING);
+	netbufWriteU32(&g_NetMsgRel, prop->door->base.flags);
+	netbufWriteU32(&g_NetMsgRel, prop->door->base.hidden);
+}
+
 u32 netmsgSvcPropDoorRead(struct netbuf *src, struct netclient *srccl)
 {
 	struct prop *prop = netbufReadPropPtr(src);

@@ -87,6 +87,7 @@ u32 netmsgSvcPropPickupRead(struct netbuf *src, struct netclient *srccl);
 u32 netmsgSvcPropUseWrite(struct netbuf *dst, struct prop *prop, struct netclient *usercl, const s32 tickop);
 u32 netmsgSvcPropUseRead(struct netbuf *src, struct netclient *srccl);
 u32 netmsgSvcPropDoorWrite(struct netbuf *dst, struct prop *prop, struct netclient *usercl);
+void netmsgDoorOpenedByScript(struct prop *prop);
 u32 netmsgSvcPropDoorRead(struct netbuf *src, struct netclient *srccl);
 u32 netmsgSvcPropLiftWrite(struct netbuf *dst, struct prop *prop);
 u32 netmsgSvcPropLiftRead(struct netbuf *src, struct netclient *srccl);

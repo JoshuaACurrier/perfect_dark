@@ -55,6 +55,7 @@
 #ifndef PLATFORM_N64
 #include "game/mplayer/mplayer.h"
 #include "net/netcoop.h"
+#include "net/netmsg.h"
 // online co-op: clients don't run scripts, so the server forwards music changes
 #define NETMUSIC(op, a, b, c) netcoopMusic(op, a, b, c)
 #else
@@ -5336,6 +5337,9 @@ bool aiSetDoorOpen(void)
 		doorUpdateTiles(door);
 		doorActivatePortal(door);
 		psStopSound(door->base.prop, PSTYPE_GENERAL, 0xffff);
+#ifndef PLATFORM_N64
+		netmsgDoorOpenedByScript(door->base.prop);
+#endif
 	}
 
 	g_Vars.aioffset += 3;
