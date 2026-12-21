@@ -190,6 +190,7 @@ void chopperTickIdle(struct prop *chopper);
 void chopperTickPatrol(struct prop *chopper);
 void chopperTickCombat(struct prop *chopper);
 void hovercarTick(struct prop *hovercar);
+void hovercarSetNetPose(struct prop *prop, struct coord *pos, RoomNum *rooms, f32 roty, f32 rotx, f32 rotz);
 void hoverpropTick(struct prop *hoverprop, bool arg1);
 void hoverbikeTick(struct prop *hoverbike, bool arg1);
 void dropshipUpdateInterior(struct prop *prop);

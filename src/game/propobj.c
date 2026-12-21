@@ -10490,6 +10490,49 @@ void chopperTickCombat(struct prop *chopperprop)
 #define HOVVALUE1() ((ishoverbot ? 15.0f : 5.0f) * PALUPF(0.00021813141938765f))
 #define HOVVALUE2() ((ishoverbot ? 15.0f : 5.0f) * PALUPF(0.013087885454297f))
 
+#ifndef PLATFORM_N64
+// a network client puts a hovercar where the host has it (see netmsgHoverClientTick); the
+// rotation is built the way hovercarTick builds it
+void hovercarSetNetPose(struct prop *prop, struct coord *pos, RoomNum *rooms, f32 roty, f32 rotx, f32 rotz)
+{
+	struct hovercarobj *hovercar = (struct hovercarobj *) prop->obj;
+	const bool ishoverbot = (hovercar->base.flags & OBJFLAG_HOVERCAR_ISHOVERBOT) != 0;
+	struct coord rot;
+	Mtxf rotmtx;
+	Mtxf zmtx;
+	Mtxf result;
+	f32 mtx3[3][3];
+
+	while (roty < 0) roty += M_BADTAU;
+	while (roty >= M_BADTAU) roty -= M_BADTAU;
+	while (rotx < 0) rotx += M_BADTAU;
+	while (rotx >= M_BADTAU) rotx -= M_BADTAU;
+	if (ishoverbot) {
+		rotz = 0;
+	}
+
+	rot.x = ishoverbot ? M_BADTAU - rotx : 0;
+	rot.y = roty;
+	rot.z = 0;
+
+	mtx4LoadZRotation(rotz >= 0 ? rotz : rotz + M_BADTAU, &zmtx);
+	mtx4LoadRotation(&rot, &rotmtx);
+	mtx00015f04(hovercar->base.model->scale, &rotmtx);
+	mtx4MultMtx4(&rotmtx, &zmtx, &result);
+	mtx4ToMtx3(&result, mtx3);
+	mtx3Copy(mtx3, hovercar->base.realrot);
+
+	hovercar->roty = roty;
+	hovercar->rotx = rotx;
+	hovercar->rotz = rotz;
+
+	prop->pos = *pos;
+	propDeregisterRooms(prop);
+	roomsCopy(rooms, prop->rooms);
+	func0f069c70(&hovercar->base, false, true);
+}
+#endif
+
 void hovercarTick(struct prop *prop)
 {
 	bool stopping;
@@ -10592,6 +10635,14 @@ void hovercarTick(struct prop *prop)
 
 		return;
 	}
+
+#ifndef PLATFORM_N64
+	if (g_NetMode == NETMODE_CLIENT) {
+		// its AI list (which steers it) only runs on the host: go where the host has it
+		netmsgHoverClientTick(prop);
+		return;
+	}
+#endif
 
 	chraiExecute(obj, PROPTYPE_OBJ);
 

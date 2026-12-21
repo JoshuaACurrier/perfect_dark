@@ -1706,6 +1706,235 @@ void netmsgDoorOpenedByScript(struct prop *prop)
 	netbufWriteU32(&g_NetMsgRel, prop->door->base.hidden);
 }
 
+/*
+ * Hovercars: objects that a mission script drives along a path (Investigation's cleaning
+ * bots, the cars in Chicago). They move in hovercarTick, which follows what the object's
+ * own AI list says, and AI lists only run on the host: on everyone else they never left
+ * their starting spot. The host sends where each one is and which way it faces a few times
+ * a second, and the others glide theirs there.
+ */
+
+#define NETHOVER_MAX 24
+
+struct nethover {
+	u32 syncid;
+	struct coord pos;
+	RoomNum rooms[8];
+	f32 roty, rotx, rotz;
+	u32 tick;
+};
+
+static struct nethover g_NetHoverSent[NETHOVER_MAX];   // host: what we last sent
+static struct nethover g_NetHoverTarget[NETHOVER_MAX]; // client: where the host has it
+
+static inline bool netPropIsHovercar(struct prop *prop)
+{
+	return prop && prop->type == PROPTYPE_OBJ && prop->obj && prop->obj->type == OBJTYPE_HOVERCAR;
+}
+
+// the slot for syncid in table, or a free one (stale slots from an earlier stage are freed)
+static struct nethover *netHoverSlot(struct nethover *table, u32 syncid, bool *isnew)
+{
+	struct nethover *freeslot = NULL;
+
+	for (s32 i = 0; i < NETHOVER_MAX; ++i) {
+		struct nethover *h = &table[i];
+		if (h->syncid == syncid) {
+			*isnew = false;
+			return h;
+		}
+		if (h->syncid && !netPropIsHovercar(netPropBySyncId(h->syncid))) {
+			h->syncid = 0;
+		}
+		if (!h->syncid && !freeslot) {
+			freeslot = h;
+		}
+	}
+
+	if (freeslot) {
+		memset(freeslot, 0, sizeof(*freeslot));
+		freeslot->syncid = syncid;
+	}
+
+	*isnew = true;
+	return freeslot;
+}
+
+static inline f32 netHoverAngleDiff(f32 from, f32 to)
+{
+	f32 diff = to - from;
+	while (diff > M_PI) diff -= M_BADTAU;
+	while (diff < -M_PI) diff += M_BADTAU;
+	return diff;
+}
+
+void netmsgHoverServerTick(void)
+{
+	static u32 next = 0;
+
+	if (g_NetMode != NETMODE_SERVER || g_Vars.normmplayerisrunning) {
+		return;
+	}
+	// a few times a second (next is reset if the tick counter restarted with a new session)
+	if (g_NetTick < next && next - g_NetTick <= 3) {
+		return;
+	}
+	next = g_NetTick + 3;
+
+	struct prop *list[NETHOVER_MAX];
+	struct nethover *slots[NETHOVER_MAX];
+	s32 n = 0;
+
+	for (s32 i = 0; i < g_Vars.maxprops && n < NETHOVER_MAX; ++i) {
+		struct prop *prop = &g_Vars.props[i];
+		if (!prop->syncid || prop->parent || !netPropIsHovercar(prop)) {
+			continue;
+		}
+
+		struct hovercarobj *hov = (struct hovercarobj *)prop->obj;
+		bool isnew;
+		struct nethover *h = netHoverSlot(g_NetHoverSent, prop->syncid, &isnew);
+		if (!h) {
+			continue;
+		}
+
+		const f32 dx = prop->pos.x - h->pos.x, dy = prop->pos.y - h->pos.y, dz = prop->pos.z - h->pos.z;
+		const bool moved = isnew
+			|| dx * dx + dy * dy + dz * dz > 0.25f
+			|| fabsf(netHoverAngleDiff(h->roty, hov->roty)) > 0.001f
+			|| fabsf(netHoverAngleDiff(h->rotx, hov->rotx)) > 0.001f
+			|| fabsf(netHoverAngleDiff(h->rotz, hov->rotz)) > 0.001f;
+
+		// unchanged ones go out once a second too, for anyone who joined since
+		if (!moved && g_NetTick - h->tick < 60) {
+			continue;
+		}
+
+		list[n] = prop;
+		slots[n] = h;
+		++n;
+	}
+
+	if (!n) {
+		return;
+	}
+
+	netbufWriteU8(&g_NetMsg, SVC_HOVER);
+	netbufWriteU8(&g_NetMsg, (u8)n);
+
+	for (s32 k = 0; k < n; ++k) {
+		struct prop *prop = list[k];
+		struct hovercarobj *hov = (struct hovercarobj *)prop->obj;
+		netbufWritePropPtr(&g_NetMsg, prop);
+		netbufWriteCoord(&g_NetMsg, &prop->pos);
+		netbufWriteRooms(&g_NetMsg, prop->rooms, ARRAYCOUNT(prop->rooms));
+		netbufWriteF32(&g_NetMsg, hov->roty);
+		netbufWriteF32(&g_NetMsg, hov->rotx);
+		netbufWriteF32(&g_NetMsg, hov->rotz);
+
+		slots[k]->pos = prop->pos;
+		slots[k]->roty = hov->roty;
+		slots[k]->rotx = hov->rotx;
+		slots[k]->rotz = hov->rotz;
+		slots[k]->tick = g_NetTick;
+	}
+}
+
+u32 netmsgSvcHoverRead(struct netbuf *src, struct netclient *srccl)
+{
+	const u8 n = netbufReadU8(src);
+
+	for (u8 k = 0; k < n && !src->error; ++k) {
+		const u32 syncid = netbufReadU32(src);
+		struct coord pos;
+		RoomNum rooms[8];
+		for (s32 i = 0; i < ARRAYCOUNT(rooms); ++i) {
+			rooms[i] = -1;
+		}
+		netbufReadCoord(src, &pos);
+		netbufReadRooms(src, rooms, ARRAYCOUNT(rooms));
+		const f32 roty = netbufReadF32(src);
+		const f32 rotx = netbufReadF32(src);
+		const f32 rotz = netbufReadF32(src);
+
+		if (src->error || srccl->state < CLSTATE_GAME || !syncid) {
+			continue;
+		}
+		if (!(roty == roty && rotx == rotx && rotz == rotz && pos.x == pos.x && pos.y == pos.y && pos.z == pos.z)) {
+			continue;
+		}
+
+		struct prop *prop = netPropBySyncId(syncid);
+		if (!netPropIsHovercar(prop)) {
+			continue;
+		}
+
+		bool isnew;
+		struct nethover *h = netHoverSlot(g_NetHoverTarget, syncid, &isnew);
+		if (!h) {
+			continue;
+		}
+
+		h->pos = pos;
+		memcpy(h->rooms, rooms, sizeof(h->rooms));
+		h->roty = roty;
+		h->rotx = rotx;
+		h->rotz = rotz;
+		h->tick = isnew ? 0 : 1;
+	}
+
+	return src->error;
+}
+
+// client: instead of the hovercar's own movement (its AI doesn't run here)
+void netmsgHoverClientTick(struct prop *prop)
+{
+	struct nethover *h = NULL;
+
+	for (s32 i = 0; i < NETHOVER_MAX; ++i) {
+		if (g_NetHoverTarget[i].syncid == prop->syncid && prop->syncid) {
+			h = &g_NetHoverTarget[i];
+			break;
+		}
+	}
+
+	if (!h) {
+		return;
+	}
+
+	struct hovercarobj *hov = (struct hovercarobj *)prop->obj;
+	const f32 dx = h->pos.x - prop->pos.x, dy = h->pos.y - prop->pos.y, dz = h->pos.z - prop->pos.z;
+
+	// updates come about 20 times a second: close most of the gap each frame, jump if far
+	// (or the first time, so it doesn't fly over from its starting pad)
+	f32 f = 0.35f * g_Vars.lvupdate60freal;
+	if (f > 1.f || h->tick == 0 || dx * dx + dy * dy + dz * dz > 400.f * 400.f) {
+		f = 1.f;
+	}
+	h->tick = 1;
+
+	struct coord pos = {
+		prop->pos.x + dx * f,
+		prop->pos.y + dy * f,
+		prop->pos.z + dz * f,
+	};
+	RoomNum rooms[8];
+
+	if (f >= 1.f) {
+		memcpy(rooms, h->rooms, sizeof(rooms));
+	} else {
+		func0f065e74(&prop->pos, prop->rooms, &pos, rooms);
+		if (rooms[0] < 0) {
+			memcpy(rooms, h->rooms, sizeof(rooms));
+		}
+	}
+
+	hovercarSetNetPose(prop, &pos, rooms,
+		hov->roty + netHoverAngleDiff(hov->roty, h->roty) * f,
+		hov->rotx + netHoverAngleDiff(hov->rotx, h->rotx) * f,
+		hov->rotz + netHoverAngleDiff(hov->rotz, h->rotz) * f);
+}
+
 u32 netmsgSvcPropDoorRead(struct netbuf *src, struct netclient *srccl)
 {
 	struct prop *prop = netbufReadPropPtr(src);
