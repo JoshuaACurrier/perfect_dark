@@ -934,14 +934,23 @@ static f32 netchrSampleFrame(const struct netchr *nc, s32 back, f32 rt)
 		if (c->framesince != t0) {
 			const f32 dt = c->framesince - t0;
 			const f32 df = c->frame - a->frame;
-			if (dt > 0.f && dt <= 2.f * NETCHR_IDLE_TICKS && df >= 0.f && df <= 8.f * dt) {
+			if (dt > 0.f && dt <= NETCHR_REFRESH_TICKS + 10.f && df >= 0.f && df <= 8.f * dt) {
 				return a->frame + df * netchrClampf(rt - t0, 0.f, dt) / dt;
 			}
 			break;
 		}
 	}
 
-	// none yet: go on at the rate the value before this one moved to it
+	// None yet. The host doesn't send a chr whose frame goes on at its speed (see
+	// netchrShouldSend) for up to NETCHR_REFRESH_TICKS, so after a short gap go by the speed;
+	// stopping after a few ticks froze reloads and punches part way.
+	const f32 sincesnap = rt - a->t;
+	if (sincesnap > 3.f) {
+		return a->frame + a->speed * netchrClampf(sincesnap, 0.f, NETCHR_REFRESH_TICKS + 10.f);
+	}
+
+	// within a short gap: go on at the rate the value before this one moved to it (the host
+	// often holds a frame for a tick and then moves twice as far)
 	for (s32 k = back + 1; k < nc->count; ++k) {
 		const struct netchrsnap *p = netchrHist(nc, k);
 		if (p->animnum != a->animnum) {
@@ -957,7 +966,7 @@ static f32 netchrSampleFrame(const struct netchr *nc, s32 back, f32 rt)
 		}
 	}
 
-	return a->frame + a->speed * netchrClampf(rt - a->t, 0.f, NETCHR_MAX_EXTRAP);
+	return a->frame + a->speed * netchrClampf(sincesnap, 0.f, NETCHR_REFRESH_TICKS + 10.f);
 }
 
 // works out the chr's state at server time rt into out (position, facing and the

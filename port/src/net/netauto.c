@@ -96,6 +96,7 @@ static s32 g_NetAutoAborted = 0;
 static s32 g_NetAutoRounds = 1;
 static u32 g_NetAutoMatchTicks = 0;
 static s32 g_NetAutoKillSecs = 0;
+static s32 g_NetAutoAnimSecs = 0;
 static s32 g_NetAutoAntiKillSecs = 0;
 static s32 g_NetAutoBondKillSecs = 0;
 static s32 g_NetAutoHudTest = 0;
@@ -141,6 +142,7 @@ void netAutoInit(void)
 	g_NetAutoAbortSecs = sysArgGetInt("--net-autoabort", 0);
 	g_NetAutoRounds = sysArgGetInt("--net-rounds", 1);
 	g_NetAutoKillSecs = sysArgGetInt("--net-autokill", 0);
+	g_NetAutoAnimSecs = sysArgGetInt("--net-autoanim", 0);
 	g_NetAutoAntiKillSecs = sysArgGetInt("--net-antikill", 0);
 	g_NetAutoBondKillSecs = sysArgGetInt("--net-bondkill", 0);
 	g_NetAutoHudTest = sysArgCheck("--net-hudtest");
@@ -595,6 +597,66 @@ static void netAutoTickKill(void)
 	chrDamageByImpact(best, 50.f, &dir, &gset, player->prop, HITPART_TORSO);
 }
 
+/* autoanim: every few seconds the guards near a player reload or punch (the scripted
+   animations that start part way in, stop at an end frame and blend in slowly) */
+
+static void netAutoTickAnim(void)
+{
+	static u32 next = 0;
+	static u32 round = 0;
+
+	if (g_NetMode != NETMODE_SERVER || g_NetAutoAnimSecs <= 0 || !g_NetLocalClient || g_NetLocalClient->state != CLSTATE_GAME) {
+		return;
+	}
+	if (!next) {
+		next = g_NetAutoGameTicks + 4 * 60;
+	}
+	if (g_NetAutoGameTicks < next) {
+		return;
+	}
+	next = g_NetAutoGameTicks + (u32)g_NetAutoAnimSecs * 60;
+	++round;
+
+	// a reload (as the AI lists play it), or one of the human punches (as chrTryPunch does)
+	static const s16 punches[] = { 0x027c, 0x027e, 0x0212, 0x020e };
+	static const f32 punchends[] = { 60, 48, 64, 53 };
+	const s32 p = round % ARRAYCOUNT(punches);
+	const bool reload = (round & 1) != 0;
+	s32 count = 0;
+
+	for (s32 i = 0; i < g_NumChrSlots; ++i) {
+		struct chrdata *chr = &g_ChrSlots[i];
+		if (chr->chrnum < 0 || !chr->prop || !chr->model || chr->prop->type != PROPTYPE_CHR || chr->aibot) {
+			continue;
+		}
+		if (chrIsDead(chr) || chr->actiontype == ACT_DIE || chr->actiontype == ACT_DEAD) {
+			continue;
+		}
+		bool near = false;
+		for (s32 j = 0; j < PLAYERCOUNT(); ++j) {
+			struct player *player = g_Vars.players[j];
+			if (player && player->prop) {
+				const f32 dx = chr->prop->pos.x - player->prop->pos.x;
+				const f32 dz = chr->prop->pos.z - player->prop->pos.z;
+				if (dx * dx + dz * dz < 3000.f * 3000.f) {
+					near = true;
+				}
+			}
+		}
+		if (!near) {
+			continue;
+		}
+		const bool ok = reload
+			? chrTryStartAnim(chr, ANIM_RELOAD_0209, 0, -1, CHRANIMFLAG_SLOWUPDATE, 16, 2)
+			: chrTryStartAnim(chr, punches[p], 10, punchends[p], (round & 2) ? CHRANIMFLAG_FLIP : 0, 16, 0.85f);
+		if (ok) {
+			++count;
+		}
+	}
+
+	sysLogPrintf(LOG_NOTE, "NET: autoanim: %d guard(s) %s", count, reload ? "reload" : "punch");
+}
+
 /* antikill: the host kills every counter-operative every few seconds, so they take over new guards */
 
 static void netAutoTickAntiKill(void)
@@ -772,6 +834,7 @@ void netAutoTick(void)
 	netAutoTickDump();
 	netAutoTickKill();
 	netAutoTickAntiKill();
+	netAutoTickAnim();
 	netAutoTickBondKill();
 	netAutoTickAlarm();
 	netAutoTickGlass();
