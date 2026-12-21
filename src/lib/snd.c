@@ -80,6 +80,7 @@ const char g_SndGuardString[] = "RUSSES SOUND GUARD STRING";
 const char var70053b3c[] = "Snd: SoundHeaderCacheInit\n";
 
 bool g_SndDisabled = false;
+bool g_SndNoMusic = false; // --no-music: sequenced music plays silently (second copy on one PC)
 
 #ifndef PLATFORM_N64
 /**
@@ -1794,6 +1795,10 @@ void seqSetVolume(struct seqinstance *seq, u16 volume)
 		tmp >>=	15;
 
 		seq->volume = volume;
+
+		if (g_SndNoMusic) {
+			tmp = 0;
+		}
 
 		if (tmp > AL_VOL_FULL) {
 			tmp = AL_VOL_FULL;

@@ -3,6 +3,7 @@
 #
 # Left window:  hosts. Keyboard and mouse (it ignores controllers).
 # Right window: joins 127.0.0.1. Controller, which works without clicking it.
+#               No music (sound effects stay), so the two don't play it twice.
 #
 # Each copy keeps its own save and settings in two-host\ and two-pad\ in this
 # folder. The first run copies your own settings and agents into both, so the
@@ -75,4 +76,4 @@ Start-Process $exe -ArgumentList @('--savedir', "`"$hostDir`"", '--logfile', "`"
 	'--net-name', 'Keyboard', '--no-gamepads', '--window-x', "$x1", '--window-y', "$y")
 Start-Sleep -Seconds 5
 Start-Process $exe -ArgumentList @('--savedir', "`"$padDir`"", '--logfile', "`"$padDir\pd.log`"", '--profile', '0', '--connect', '127.0.0.1',
-	'--net-name', 'Controller', '--gamepad-background', '--window-x', "$x2", '--window-y', "$y")
+	'--net-name', 'Controller', '--gamepad-background', '--no-music', '--window-x', "$x2", '--window-y', "$y")

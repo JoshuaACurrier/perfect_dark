@@ -42,6 +42,7 @@ extern s32 g_MainIsEndscreen;
 extern s32 g_MainIsBooting;
 extern bool g_MainIsDebugMenuOpen;
 extern bool g_SndDisabled;
+extern bool g_SndNoMusic;
 extern u16 g_SfxVolume;
 extern s32 g_SoundMode;
 extern s32 g_SndNumPlaying;
