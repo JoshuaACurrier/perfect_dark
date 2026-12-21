@@ -55,6 +55,8 @@
 #define NETCHR_SNAP_DIST 250.f
 // how far (in 60 Hz ticks) we're willing to extrapolate past the newest snapshot
 #define NETCHR_MAX_EXTRAP 6.f
+// a host animation frame that stays put this long (60 Hz ticks) means the host isn't playing it
+#define NETCHR_IDLE_TICKS 8.f
 // if the anim frame is further off than this, jump to the right frame
 #define NETCHR_FRAME_TOLERANCE 6.f
 // snapshots kept per chr (at 60 per second this is half a second)
@@ -81,6 +83,7 @@ struct netchrsnap {
 	s8 actiontype;
 	u8 flags;
 	u8 hostidle;        // client: the host isn't moving this animation on (see netchrApplyAnim)
+	f32 framesince;     // client: server time the host's frame got to this value
 };
 
 struct netchr {
@@ -702,10 +705,16 @@ u32 netmsgSvcChrMoveRead(struct netbuf *src, struct netclient *srccl)
 		// The host only plays a guard's animation while its own player can see him (to save
 		// time, like the original game); otherwise the frame stays put while the speed says it
 		// plays. Going by the frame, we'd restart the walk every time a snapshot came in.
-		if (nc->count && snap.speed != 0.f) {
+		// (The host often keeps a frame for a tick and then moves on twice as far, so only
+		// a frame that has stayed put for a while counts.)
+		snap.framesince = srvtime;
+		if (nc->count) {
 			const struct netchrsnap *prev = &nc->hist[nc->head];
 			if (prev->animnum == snap.animnum && netchrAbs(prev->frame - snap.frame) < 0.001f) {
-				snap.hostidle = 1;
+				snap.framesince = prev->framesince;
+				if (snap.speed != 0.f && srvtime - snap.framesince >= NETCHR_IDLE_TICKS) {
+					snap.hostidle = 1;
+				}
 			}
 		}
 
@@ -904,6 +913,53 @@ static inline const struct netchrsnap *netchrHist(const struct netchr *nc, s32 b
 	return &nc->hist[(nc->head + NETCHR_HIST - back) % NETCHR_HIST];
 }
 
+// The host's animation frame at server time rt, where hist[back] is the newest snapshot at or
+// before rt. The host moves frames in steps (often a tick of nothing, then two ticks' worth), so
+// this goes in a straight line from the time one value was reached to the time the next one was.
+static f32 netchrSampleFrame(const struct netchr *nc, s32 back, f32 rt)
+{
+	const struct netchrsnap *a = netchrHist(nc, back);
+	const f32 t0 = a->framesince;
+
+	if (a->hostidle) {
+		return a->frame;
+	}
+
+	// the next value after this one
+	for (s32 k = back - 1; k >= 0; --k) {
+		const struct netchrsnap *c = netchrHist(nc, k);
+		if (c->animnum != a->animnum) {
+			break;
+		}
+		if (c->framesince != t0) {
+			const f32 dt = c->framesince - t0;
+			const f32 df = c->frame - a->frame;
+			if (dt > 0.f && dt <= 2.f * NETCHR_IDLE_TICKS && df >= 0.f && df <= 8.f * dt) {
+				return a->frame + df * netchrClampf(rt - t0, 0.f, dt) / dt;
+			}
+			break;
+		}
+	}
+
+	// none yet: go on at the rate the value before this one moved to it
+	for (s32 k = back + 1; k < nc->count; ++k) {
+		const struct netchrsnap *p = netchrHist(nc, k);
+		if (p->animnum != a->animnum) {
+			break;
+		}
+		if (p->framesince != t0) {
+			const f32 dt = t0 - p->framesince;
+			const f32 df = a->frame - p->frame;
+			if (dt > 0.f && dt <= 2.f * NETCHR_IDLE_TICKS && df >= 0.f && df <= 8.f * dt) {
+				return a->frame + df / dt * netchrClampf(rt - t0, 0.f, dt + NETCHR_MAX_EXTRAP);
+			}
+			break;
+		}
+	}
+
+	return a->frame + a->speed * netchrClampf(rt - a->t, 0.f, NETCHR_MAX_EXTRAP);
+}
+
 // works out the chr's state at server time rt into out (position, facing and the
 // rooms; anim fields from the snapshot that was current then, whose pointer is returned)
 static const struct netchrsnap *netchrSample(const struct netchr *nc, f32 rt, struct netchrsnap *out)
@@ -913,17 +969,7 @@ static const struct netchrsnap *netchrSample(const struct netchr *nc, f32 rt, st
 	if (rt >= newest->t) {
 		// past the newest one: carry on a little in the direction it was going
 		*out = *newest;
-		const f32 ahead60 = (rt - newest->t < NETCHR_MAX_EXTRAP) ? rt - newest->t : NETCHR_MAX_EXTRAP;
-		out->frame = newest->frame + newest->speed * ahead60;
-		if (nc->count > 1 && !newest->hostidle) {
-			// at the rate the host's frames have been going (its speed alone misses speed-ups)
-			const struct netchrsnap *prev = netchrHist(nc, 1);
-			const f32 dt = newest->t - prev->t;
-			const f32 df = newest->frame - prev->frame;
-			if (prev->animnum == newest->animnum && dt > 0.f && dt <= 10.f && df >= 0.f && df <= 8.f * dt) {
-				out->frame = newest->frame + df / dt * ahead60;
-			}
-		}
+		out->frame = netchrSampleFrame(nc, 0, rt);
 		if (nc->count > 1 && !(newest->flags & NCF_DEAD)) {
 			const struct netchrsnap *prev = netchrHist(nc, 1);
 			const f32 dt = newest->t - prev->t;
@@ -944,14 +990,7 @@ static const struct netchrsnap *netchrSample(const struct netchr *nc, f32 rt, st
 		}
 		const struct netchrsnap *b = netchrHist(nc, back - 1);
 		*out = *a;
-		out->frame = a->frame + a->speed * (rt - a->t);
-		if (b->animnum == a->animnum && !b->hostidle && b->t > a->t) {
-			// between two of the host's frames
-			const f32 df = b->frame - a->frame;
-			if (df >= 0.f && df <= 8.f * (b->t - a->t)) {
-				out->frame = a->frame + df * (rt - a->t) / (b->t - a->t);
-			}
-		}
+		out->frame = netchrSampleFrame(nc, back, rt);
 		if (netchrDist2(&a->pos, &b->pos) < NETCHR_SNAP_DIST * NETCHR_SNAP_DIST && b->t > a->t) {
 			const f32 f = (rt - a->t) / (b->t - a->t);
 			out->pos.x = a->pos.x + (b->pos.x - a->pos.x) * f;
