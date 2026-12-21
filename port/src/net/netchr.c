@@ -809,7 +809,7 @@ static void netchrApplyWeapons(struct chrdata *chr, struct netchr *nc)
 	}
 }
 
-static void netchrApplyAnim(struct chrdata *chr, const struct netchrsnap *s, f32 elapsed)
+static void netchrApplyAnim(struct chrdata *chr, const struct netchrsnap *s, f32 sampledframe)
 {
 	struct model *model = chr->model;
 	struct anim *anim = model->anim;
@@ -822,8 +822,8 @@ static void netchrApplyAnim(struct chrdata *chr, const struct netchrsnap *s, f32
 	const s32 numframes = animGetNumFrames(s->animnum);
 	const f32 last = (numframes > 1) ? (f32)(numframes - 1) : 0.f;
 
-	// where the server's model would be by now
-	f32 frame = s->frame + s->speed * (elapsed > 0.f ? elapsed : 0.f);
+	// where the server's model is at the time we show (see netchrSample)
+	f32 frame = sampledframe;
 	if (s->endframe >= 0.f && frame > s->endframe) {
 		frame = s->endframe;
 	}
@@ -860,8 +860,11 @@ static void netchrApplyAnim(struct chrdata *chr, const struct netchrsnap *s, f32
 			anim->fracmerge = 0.f;
 		}
 	} else {
+		// follow the host's frames closely: going by the speed alone, ours drifted (the host
+		// speeds some animations up and down) and was pulled back every few frames
 		const f32 framediff = anim->frame - frame;
-		if (framediff > NETCHR_FRAME_TOLERANCE || framediff < -NETCHR_FRAME_TOLERANCE) {
+		const f32 tolerance = (s->flags & NCF_LOOPING) ? NETCHR_FRAME_TOLERANCE : 0.25f;
+		if (framediff > tolerance || framediff < -tolerance) {
 			modelSetAnimFrame(model, frame);
 		}
 		if (anim->speed != s->speed) {
@@ -910,6 +913,17 @@ static const struct netchrsnap *netchrSample(const struct netchr *nc, f32 rt, st
 	if (rt >= newest->t) {
 		// past the newest one: carry on a little in the direction it was going
 		*out = *newest;
+		const f32 ahead60 = (rt - newest->t < NETCHR_MAX_EXTRAP) ? rt - newest->t : NETCHR_MAX_EXTRAP;
+		out->frame = newest->frame + newest->speed * ahead60;
+		if (nc->count > 1 && !newest->hostidle) {
+			// at the rate the host's frames have been going (its speed alone misses speed-ups)
+			const struct netchrsnap *prev = netchrHist(nc, 1);
+			const f32 dt = newest->t - prev->t;
+			const f32 df = newest->frame - prev->frame;
+			if (prev->animnum == newest->animnum && dt > 0.f && dt <= 10.f && df >= 0.f && df <= 8.f * dt) {
+				out->frame = newest->frame + df / dt * ahead60;
+			}
+		}
 		if (nc->count > 1 && !(newest->flags & NCF_DEAD)) {
 			const struct netchrsnap *prev = netchrHist(nc, 1);
 			const f32 dt = newest->t - prev->t;
@@ -930,6 +944,14 @@ static const struct netchrsnap *netchrSample(const struct netchr *nc, f32 rt, st
 		}
 		const struct netchrsnap *b = netchrHist(nc, back - 1);
 		*out = *a;
+		out->frame = a->frame + a->speed * (rt - a->t);
+		if (b->animnum == a->animnum && !b->hostidle && b->t > a->t) {
+			// between two of the host's frames
+			const f32 df = b->frame - a->frame;
+			if (df >= 0.f && df <= 8.f * (b->t - a->t)) {
+				out->frame = a->frame + df * (rt - a->t) / (b->t - a->t);
+			}
+		}
 		if (netchrDist2(&a->pos, &b->pos) < NETCHR_SNAP_DIST * NETCHR_SNAP_DIST && b->t > a->t) {
 			const f32 f = (rt - a->t) / (b->t - a->t);
 			out->pos.x = a->pos.x + (b->pos.x - a->pos.x) * f;
@@ -1038,7 +1060,7 @@ void netchrPuppetTick(struct chrdata *chr)
 		chr->actiontype = ACT_STAND;
 	}
 
-	netchrApplyAnim(chr, animsnap, rt - animsnap->t);
+	netchrApplyAnim(chr, animsnap, cur.frame);
 	netchrApplyWeapons(chr, nc);
 
 	// footsteps come from the walk and run animations

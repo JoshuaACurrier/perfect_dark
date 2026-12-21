@@ -2592,6 +2592,18 @@ s32 chrTick(struct prop *prop)
 	} else if (chr->actiontype == ACT_STAND) {
 		model->anim->average = false;
 
+#ifndef PLATFORM_N64
+		if (g_NetMode == NETMODE_CLIENT && prop->type == PROPTYPE_CHR) {
+			// a puppet (see netchrPuppetTick) is ACT_STAND whatever the host's chr is doing.
+			// chrTick runs once per player each frame, and a standing chr's animation moves on
+			// in every one of them: with 4 players a walking guard walked 4 times too fast and
+			// was pulled back every few frames. Play it once a frame, like the host does.
+			if (fulltick) {
+				chr0f0220ec(chr, lvupdate240, true);
+			}
+			needsupdate = func0f08e8ac(prop, &prop->pos, modelGetEffectiveScale(model), true);
+		} else
+#endif
 		if (chr->chrflags & CHRCFLAG_FORCETOGROUND) {
 			chr0f0220ec(chr, lvupdate240, true);
 			needsupdate = func0f08e8ac(prop, &prop->pos, modelGetEffectiveScale(model), true);
