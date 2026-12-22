@@ -41,6 +41,7 @@
 #include "net/netbuf.h"
 #include "net/netmsg.h"
 #include "game/mpstats.h"
+#include "game/dlights.h"
 #include "hudext.h"
 
 /* utils */
@@ -1709,6 +1710,76 @@ void netmsgDoorOpenedByScript(struct prop *prop)
 	netbufWriteS8(&g_NetMsgRel, DOORMODE_OPENING);
 	netbufWriteU32(&g_NetMsgRel, prop->door->base.flags);
 	netbufWriteU32(&g_NetMsgRel, prop->door->base.hidden);
+}
+
+/*
+ * Room lights: mission scripts turn them off (Extraction starts in the dark), dim them or make
+ * them flicker, and scripts only run on the host. The host sends a room's whole light state
+ * when a script changes it, and to anyone who joins later.
+ */
+
+u32 netmsgSvcRoomLightsWrite(struct netbuf *dst, s32 roomnum)
+{
+	const struct room *room = &g_Rooms[roomnum];
+	netbufWriteU8(dst, SVC_ROOM_LIGHTS);
+	netbufWriteS16(dst, roomnum);
+	netbufWriteU8(dst, (room->flags & ROOMFLAG_LIGHTSOFF) ? 1 : 0);
+	netbufWriteU8(dst, room->lightop);
+	netbufWriteF32(dst, room->lightop_to_frac);
+	netbufWriteF32(dst, room->lightop_from_frac);
+	netbufWriteF32(dst, room->lightop_duration240);
+	netbufWriteS16(dst, room->lightop_timer240);
+	netbufWriteF32(dst, room->lightop_cur_frac);
+	return dst->error;
+}
+
+// host: a script changed this room's lights
+void netmsgRoomLightsChanged(s32 roomnum)
+{
+	if (g_NetMode == NETMODE_SERVER && roomnum >= 0 && roomnum < g_Vars.roomcount) {
+		netmsgSvcRoomLightsWrite(&g_NetMsgRel, roomnum);
+	}
+}
+
+// host: whether someone joining needs this room's lights
+bool netmsgRoomLightsChangedSinceStart(s32 roomnum)
+{
+	// (a finished transition leaves no lightop behind, only the brightness it ended at)
+	return (g_Rooms[roomnum].flags & ROOMFLAG_LIGHTSOFF) || g_Rooms[roomnum].lightop != LIGHTOP_NONE
+		|| g_Rooms[roomnum].lightop_cur_frac != 1.f;
+}
+
+u32 netmsgSvcRoomLightsRead(struct netbuf *src, struct netclient *srccl)
+{
+	const s16 roomnum = netbufReadS16(src);
+	const u8 off = netbufReadU8(src);
+	const u8 lightop = netbufReadU8(src);
+	const f32 to = netbufReadF32(src);
+	const f32 from = netbufReadF32(src);
+	const f32 duration = netbufReadF32(src);
+	const s16 timer = netbufReadS16(src);
+	const f32 cur = netbufReadF32(src);
+
+	if (src->error || srccl->state < CLSTATE_GAME || roomnum < 0 || roomnum >= g_Vars.roomcount) {
+		return src->error;
+	}
+	if (!(to == to && from == from && duration == duration && cur == cur) || lightop > LIGHTOP_HIGHLIGHT) {
+		return src->error;
+	}
+
+	struct room *room = &g_Rooms[roomnum];
+	if (((room->flags & ROOMFLAG_LIGHTSOFF) != 0) != (off != 0)) {
+		roomSetLightsOn(roomnum, !off);
+	}
+	room->lightop = lightop;
+	room->lightop_to_frac = to;
+	room->lightop_from_frac = from;
+	room->lightop_duration240 = duration;
+	room->lightop_timer240 = timer;
+	room->lightop_cur_frac = cur;
+	room->flags |= ROOMFLAG_LIGHTS_DIRTY;
+
+	return src->error;
 }
 
 /*

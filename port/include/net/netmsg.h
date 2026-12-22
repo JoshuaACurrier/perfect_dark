@@ -41,6 +41,7 @@
 #define SVC_SLOT          0x64 // a player slot got a new owner mid-match, or lost it (netjoin.c)
 #define SVC_RESYNC        0x65 // what exists on the host right now, so clients can repair differences (netjoin.c)
 #define SVC_SCENARIO      0x66 // Combat Simulator scenario state: the hill, the victim, who has the briefcase (netscen.c)
+#define SVC_ROOM_LIGHTS   0x69 // a room's lights: off, dimmed, flickering (mission scripts)
 #define SVC_HOVER         0x68 // where scripted hover vehicles and bots are (hovercars: cleaning bots, cars)
 #define SVC_ROCKET        0x67 // a Slayer guided rocket: whose it is, where it is, that it is gone (netrocket.c)
 #define SVC_NETINFO       0x63 // who is connected: names, ping, packet loss, ready marks (nethud.c)
@@ -90,6 +91,10 @@ u32 netmsgSvcPropUseRead(struct netbuf *src, struct netclient *srccl);
 u32 netmsgSvcPropDoorWrite(struct netbuf *dst, struct prop *prop, struct netclient *usercl);
 void netmsgDoorOpenedByScript(struct prop *prop);
 void netmsgHoverServerTick(void);
+void netmsgRoomLightsChanged(s32 roomnum);
+bool netmsgRoomLightsChangedSinceStart(s32 roomnum);
+u32 netmsgSvcRoomLightsWrite(struct netbuf *dst, s32 roomnum);
+u32 netmsgSvcRoomLightsRead(struct netbuf *src, struct netclient *srccl);
 u32 netmsgSvcHoverRead(struct netbuf *src, struct netclient *srccl);
 void netmsgHoverClientTick(struct prop *prop);
 u32 netmsgSvcPropDoorRead(struct netbuf *src, struct netclient *srccl);

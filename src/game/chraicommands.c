@@ -5863,6 +5863,10 @@ bool aiSetLights(void)
 			roomSetLightOp(roomnum, cmd[4], cmd[5], cmd[6], TICKS(cmd[7]));
 			break;
 		}
+
+#ifndef PLATFORM_N64
+		netmsgRoomLightsChanged(roomnum);
+#endif
 	}
 
 	g_Vars.aioffset += 11;

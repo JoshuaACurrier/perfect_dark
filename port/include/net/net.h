@@ -6,7 +6,7 @@
 #include "net/netbuf.h"
 #include "net/netsmooth.h"
 
-#define NET_PROTOCOL_VER 34
+#define NET_PROTOCOL_VER 35
 
 #define NET_QUERY_MAGIC "PDQM\x01"
 

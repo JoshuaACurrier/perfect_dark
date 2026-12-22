@@ -925,6 +925,7 @@ static void netClientEvReceive(struct netclient *cl)
 			case SVC_SCENARIO: rc = netscenRead(&cl->in, cl); break;
 			case SVC_ROCKET: rc = netrocketSvcRead(&cl->in, cl); break;
 			case SVC_HOVER: rc = netmsgSvcHoverRead(&cl->in, cl); break;
+			case SVC_ROOM_LIGHTS: rc = netmsgSvcRoomLightsRead(&cl->in, cl); break;
 			default:
 				rc = 1;
 				break;

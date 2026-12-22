@@ -724,6 +724,18 @@ static void netjoinWriteSnapshot(struct netclient *joiner, struct netbuf *buf, u
 		}
 	}
 
+	// rooms whose lights a script has changed
+	s32 numlights = 0;
+	for (s32 i = 0; i < g_Vars.roomcount; ++i) {
+		if (netmsgRoomLightsChangedSinceStart(i)) {
+			netmsgSvcRoomLightsWrite(buf, i);
+			++numlights;
+			if (buf->wp > sizeof(g_JoinBuf) - 2048) {
+				netjoinFlush(joiner, buf, total);
+			}
+		}
+	}
+
 	if (g_Vars.normmplayerisrunning) {
 		// the hill, the victim, who is carrying the briefcase (after the props it refers to)
 		netscenWrite(buf);
@@ -737,8 +749,8 @@ static void netjoinWriteSnapshot(struct netclient *joiner, struct netbuf *buf, u
 	}
 	netjoinFlush(joiner, buf, total);
 
-	sysLogPrintf(LOG_NOTE, "NET: snapshot for client %u: %d removed, %d waiting to regen, %d spawned, %d moved, %d doors open, %d let go, %d new guards, %u bytes",
-		joiner->id, numremoved, numregen, numspawned, nummoved, numdoors, numdropped, numguards, *total);
+	sysLogPrintf(LOG_NOTE, "NET: snapshot for client %u: %d removed, %d waiting to regen, %d spawned, %d moved, %d doors open, %d let go, %d new guards, %d rooms' lights, %u bytes",
+		joiner->id, numremoved, numregen, numspawned, nummoved, numdoors, numdropped, numguards, numlights, *total);
 }
 
 static s32 netjoinFindSlot(void)
