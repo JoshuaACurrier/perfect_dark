@@ -18,6 +18,7 @@
 //                            normal ending, then a way back to the lobby); default 1
 //   --net-autokill SECS      (host) every SECS seconds, shoot the chr nearest to one of the players
 //   --net-autoko             (host) with --net-autokill, knock them out instead of shooting them
+//   --net-autocar SECS       (host) every SECS seconds, wreck every hovercar (bots, flying cars)
 //   --net-body N             local player's Combat Sim character (MPBODY_* number), with its usual head
 //   --net-breakglass SECS    (host) break every pane of glass in the stage at SECS; every copy given this
 //                            flag logs how many panes are whole, to compare
@@ -98,6 +99,7 @@ static s32 g_NetAutoRounds = 1;
 static u32 g_NetAutoMatchTicks = 0;
 static s32 g_NetAutoKillSecs = 0;
 static s32 g_NetAutoKo = 0;
+static s32 g_NetAutoCarSecs = 0;
 static s32 g_NetAutoAnimSecs = 0;
 static s32 g_NetAutoAntiKillSecs = 0;
 static s32 g_NetAutoBondKillSecs = 0;
@@ -145,6 +147,7 @@ void netAutoInit(void)
 	g_NetAutoRounds = sysArgGetInt("--net-rounds", 1);
 	g_NetAutoKillSecs = sysArgGetInt("--net-autokill", 0);
 	g_NetAutoKo = sysArgCheck("--net-autoko");
+	g_NetAutoCarSecs = sysArgGetInt("--net-autocar", 0);
 	g_NetAutoAnimSecs = sysArgGetInt("--net-autoanim", 0);
 	g_NetAutoAntiKillSecs = sysArgGetInt("--net-antikill", 0);
 	g_NetAutoBondKillSecs = sysArgGetInt("--net-bondkill", 0);
@@ -606,6 +609,39 @@ static void netAutoTickKill(void)
 	}
 }
 
+/* autocar: the host wrecks every hovercar (cleaning bots, flying cars) every few seconds */
+
+static void netAutoTickCar(void)
+{
+	static u32 next = 0;
+
+	if (g_NetMode != NETMODE_SERVER || g_NetAutoCarSecs <= 0 || !g_NetLocalClient || g_NetLocalClient->state != CLSTATE_GAME) {
+		return;
+	}
+	if (!next) {
+		next = g_NetAutoGameTicks + (u32)g_NetAutoCarSecs * 60;
+	}
+	if (g_NetAutoGameTicks < next) {
+		return;
+	}
+	next = g_NetAutoGameTicks + (u32)g_NetAutoCarSecs * 60;
+
+	s32 count = 0;
+	for (s32 i = 0; i < g_Vars.maxprops; ++i) {
+		struct prop *prop = &g_Vars.props[i];
+		if (prop->type != PROPTYPE_OBJ || !prop->obj || prop->obj->type != OBJTYPE_HOVERCAR || !prop->syncid) {
+			continue;
+		}
+		if (((struct hovercarobj *)prop->obj)->dead) {
+			continue;
+		}
+		objDamage(prop->obj, 1000.f, &prop->pos, WEAPON_FALCON2, g_Vars.currentplayernum);
+		++count;
+	}
+
+	sysLogPrintf(LOG_NOTE, "NET: autocar: wrecked %d hovercar(s)", count);
+}
+
 /* autoanim: every few seconds the guards near a player reload or punch (the scripted
    animations that start part way in, stop at an end frame and blend in slowly) */
 
@@ -842,6 +878,7 @@ void netAutoTick(void)
 	netAutoTickStart();
 	netAutoTickDump();
 	netAutoTickKill();
+	netAutoTickCar();
 	netAutoTickAntiKill();
 	netAutoTickAnim();
 	netAutoTickBondKill();

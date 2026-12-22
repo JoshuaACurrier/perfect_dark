@@ -48,6 +48,7 @@ script their input, and compare what each copy thinks the world looks like.
 | `--net-lagbias TICKS` | Host: rewind TICKS 60ths more (negative: less) than measured. |
 | `--net-autokill SECS` | Host: every SECS seconds, shoot the guard nearest to one of the players (alternating), to test deaths, drops and alarms. |
 | `--net-autoko` | Host, with `--net-autokill`: knock the guards out instead of shooting them. |
+| `--net-autocar SECS` | Host: every SECS seconds, wreck every hovercar (cleaning bots, flying cars), to test their destruction on other copies. |
 | `--net-autoanim SECS` | Host: every SECS seconds the guards near a player reload or punch (alternately), as the AI plays those animations. Compare their frames in `--net-dump` files (`--net-dump-interval 1`): reload is anim 521 (0x209). |
 | `--net-autoalarm SECS` | Host: turn on the alarm and a running 60 s countdown at SECS, both off at 2×SECS (checks the mission state sync; the client logs `NET: mission state: ...`). |
 | `--net-weapon N` | Host: everyone spawns with multiplayer weapon N (`MPWEAPON_*`, e.g. `0x17` rocket launcher, `0x0c` RCP-120, `0x15` FarSight) and there is no score limit. On any copy it also logs `NET: cloak: prop N on/off` when a player's cloak changes, to compare between copies. |

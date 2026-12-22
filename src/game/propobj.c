@@ -15021,6 +15021,11 @@ void objCheckDestroyed(struct defaultobj *obj, struct coord *pos, s32 playernum)
 				} else {
 					// Cars in Defection "explode" but actually warp to their next path
 					explosionCreateSimple(prop, &prop->pos, prop->rooms, exptype, playernum);
+#ifndef PLATFORM_N64
+					// a network client has no path for it (its AI list, which picks one, only
+					// runs on the host); the host's SVC_HOVER moves it to the new path
+					if (hovercar->path)
+#endif
 					hovercarStartNextPath(hovercar);
 				}
 			} else {
