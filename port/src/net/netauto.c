@@ -19,6 +19,7 @@
 //   --net-autokill SECS      (host) every SECS seconds, shoot the chr nearest to one of the players
 //   --net-autoko             (host) with --net-autokill, knock them out instead of shooting them
 //   --net-autocar SECS       (host) every SECS seconds, shoot every hovercar once (bots, flying cars)
+//   --net-autorobot SECS     (host) every SECS seconds, robots (Chicago) fire at the nearest player
 //   --net-body N             local player's Combat Sim character (MPBODY_* number), with its usual head
 //   --net-breakglass SECS    (host) break every pane of glass in the stage at SECS; every copy given this
 //                            flag logs how many panes are whole, to compare
@@ -100,6 +101,7 @@ static u32 g_NetAutoMatchTicks = 0;
 static s32 g_NetAutoKillSecs = 0;
 static s32 g_NetAutoKo = 0;
 static s32 g_NetAutoCarSecs = 0;
+static s32 g_NetAutoRobotSecs = 0;
 static s32 g_NetAutoAnimSecs = 0;
 static s32 g_NetAutoAntiKillSecs = 0;
 static s32 g_NetAutoBondKillSecs = 0;
@@ -148,6 +150,7 @@ void netAutoInit(void)
 	g_NetAutoKillSecs = sysArgGetInt("--net-autokill", 0);
 	g_NetAutoKo = sysArgCheck("--net-autoko");
 	g_NetAutoCarSecs = sysArgGetInt("--net-autocar", 0);
+	g_NetAutoRobotSecs = sysArgGetInt("--net-autorobot", 0);
 	g_NetAutoAnimSecs = sysArgGetInt("--net-autoanim", 0);
 	g_NetAutoAntiKillSecs = sysArgGetInt("--net-antikill", 0);
 	g_NetAutoBondKillSecs = sysArgGetInt("--net-bondkill", 0);
@@ -642,6 +645,53 @@ static void netAutoTickCar(void)
 	sysLogPrintf(LOG_NOTE, "NET: autocar: shot %d hovercar(s)", count);
 }
 
+/* autorobot: every few seconds the robots attack the player nearest to them */
+
+static void netAutoTickRobot(void)
+{
+	static u32 next = 0;
+
+	if (g_NetMode != NETMODE_SERVER || g_NetAutoRobotSecs <= 0 || !g_NetLocalClient || g_NetLocalClient->state != CLSTATE_GAME) {
+		return;
+	}
+	if (!next) {
+		next = g_NetAutoGameTicks + (u32)g_NetAutoRobotSecs * 60;
+	}
+	if (g_NetAutoGameTicks < next) {
+		return;
+	}
+	next = g_NetAutoGameTicks + (u32)g_NetAutoRobotSecs * 60;
+
+	for (s32 i = 0; i < g_NumChrSlots; ++i) {
+		struct chrdata *chr = &g_ChrSlots[i];
+		if (chr->chrnum < 0 || !chr->prop || !chr->model || !chr->unk348[0] || !chr->unk348[1]
+				|| chr->actiontype == ACT_DIE || chr->actiontype == ACT_DEAD || chr->actiontype == ACT_ROBOTATTACK) {
+			continue;
+		}
+
+		struct prop *best = NULL;
+		f32 bestdist = 0.f;
+		for (s32 p = 0; p < PLAYERCOUNT(); ++p) {
+			struct prop *pp = g_Vars.players[p] ? g_Vars.players[p]->prop : NULL;
+			if (!pp) {
+				continue;
+			}
+			const f32 dx = pp->pos.x - chr->prop->pos.x, dz = pp->pos.z - chr->prop->pos.z;
+			if (!best || dx * dx + dz * dz < bestdist) {
+				best = pp;
+				bestdist = dx * dx + dz * dz;
+			}
+		}
+		if (!best) {
+			continue;
+		}
+
+		chr->target = best - g_Vars.props;
+		robotAttack(chr);
+		sysLogPrintf(LOG_NOTE, "NET: autorobot: chr %d (syncid %u) attacks", chr->chrnum, chr->prop->syncid);
+	}
+}
+
 /* autoanim: every few seconds the guards near a player reload or punch (the scripted
    animations that start part way in, stop at an end frame and blend in slowly) */
 
@@ -879,6 +929,7 @@ void netAutoTick(void)
 	netAutoTickDump();
 	netAutoTickKill();
 	netAutoTickCar();
+	netAutoTickRobot();
 	netAutoTickAntiKill();
 	netAutoTickAnim();
 	netAutoTickBondKill();

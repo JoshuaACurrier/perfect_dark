@@ -10492,8 +10492,9 @@ void chopperTickCombat(struct prop *chopperprop)
 
 #ifndef PLATFORM_N64
 // a network client puts a hovercar where the host has it (see netmsgHoverClientTick); the
-// rotation is built the way hovercarTick builds it
-void hovercarSetNetPose(struct prop *prop, struct coord *pos, RoomNum *rooms, f32 roty, f32 rotx, f32 rotz)
+// rotation is built the way hovercarTick builds it (only if setrot: a parked car's comes from
+// its pad, not its angles)
+void hovercarSetNetPose(struct prop *prop, struct coord *pos, RoomNum *rooms, bool setrot, f32 roty, f32 rotx, f32 rotz)
 {
 	struct hovercarobj *hovercar = (struct hovercarobj *) prop->obj;
 	const bool ishoverbot = (hovercar->base.flags & OBJFLAG_HOVERCAR_ISHOVERBOT) != 0;
@@ -10502,6 +10503,10 @@ void hovercarSetNetPose(struct prop *prop, struct coord *pos, RoomNum *rooms, f3
 	Mtxf zmtx;
 	Mtxf result;
 	f32 mtx3[3][3];
+
+	if (!setrot) {
+		goto move;
+	}
 
 	while (roty < 0) roty += M_BADTAU;
 	while (roty >= M_BADTAU) roty -= M_BADTAU;
@@ -10526,6 +10531,7 @@ void hovercarSetNetPose(struct prop *prop, struct coord *pos, RoomNum *rooms, f3
 	hovercar->rotx = rotx;
 	hovercar->rotz = rotz;
 
+move:
 	prop->pos = *pos;
 	propDeregisterRooms(prop);
 	roomsCopy(rooms, prop->rooms);
@@ -21797,6 +21803,17 @@ void projectileCreate(struct prop *fromprop, struct fireslotthing *arg1, struct 
 
 				beamCreate(beamptr, forcebeam ? WEAPON_FALCON2 : weaponnum, &frompos, &endpos);
 			}
+
+#ifndef PLATFORM_N64
+			// a robot's laser (Chicago): its attack only runs on the host, so tell the others
+			// where it went (left gun is fire slot 0, right gun slot 1, as robotSetMuzzleFlash)
+			if (g_NetMode == NETMODE_SERVER && arg1 && fromprop->type == PROPTYPE_CHR && fromprop->chr
+					&& (arg1 == fromprop->chr->unk348[0] || arg1 == fromprop->chr->unk348[1])) {
+				netmsgSvcChrShotWrite(&g_NetMsg, fromprop->chr,
+					arg1 == fromprop->chr->unk348[1] ? HAND_RIGHT : HAND_LEFT,
+					arg1->unk01 != 0, &frompos, &endpos, blocked && !obstacle, false);
+			}
+#endif
 		}
 	}
 }

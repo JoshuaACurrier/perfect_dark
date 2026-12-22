@@ -1726,6 +1726,7 @@ struct nethover {
 	struct coord pos;
 	RoomNum rooms[8];
 	f32 roty, rotx, rotz;
+	f32 realrot[3][3]; // what it looks like: scripts also turn parked cars directly
 	u32 tick;
 };
 
@@ -1763,6 +1764,18 @@ static struct nethover *netHoverSlot(struct nethover *table, u32 syncid, bool *i
 
 	*isnew = true;
 	return freeslot;
+}
+
+static inline bool netHoverRotDiffers(f32 a[3][3], f32 b[3][3], f32 eps)
+{
+	for (s32 i = 0; i < 3; ++i) {
+		for (s32 j = 0; j < 3; ++j) {
+			if (fabsf(a[i][j] - b[i][j]) > eps) {
+				return true;
+			}
+		}
+	}
+	return false;
 }
 
 static inline f32 netHoverAngleDiff(f32 from, f32 to)
@@ -1808,7 +1821,8 @@ void netmsgHoverServerTick(void)
 			|| dx * dx + dy * dy + dz * dz > 0.25f
 			|| fabsf(netHoverAngleDiff(h->roty, hov->roty)) > 0.001f
 			|| fabsf(netHoverAngleDiff(h->rotx, hov->rotx)) > 0.001f
-			|| fabsf(netHoverAngleDiff(h->rotz, hov->rotz)) > 0.001f;
+			|| fabsf(netHoverAngleDiff(h->rotz, hov->rotz)) > 0.001f
+			|| netHoverRotDiffers(h->realrot, hov->base.realrot, 0.0001f);
 
 		// unchanged ones go out once a second too, for anyone who joined since
 		if (!moved && g_NetTick - h->tick < 60) {
@@ -1836,11 +1850,17 @@ void netmsgHoverServerTick(void)
 		netbufWriteF32(&g_NetMsg, hov->roty);
 		netbufWriteF32(&g_NetMsg, hov->rotx);
 		netbufWriteF32(&g_NetMsg, hov->rotz);
+		for (s32 i = 0; i < 3; ++i) {
+			for (s32 j = 0; j < 3; ++j) {
+				netbufWriteF32(&g_NetMsg, hov->base.realrot[i][j]);
+			}
+		}
 
 		slots[k]->pos = prop->pos;
 		slots[k]->roty = hov->roty;
 		slots[k]->rotx = hov->rotx;
 		slots[k]->rotz = hov->rotz;
+		memcpy(slots[k]->realrot, hov->base.realrot, sizeof(slots[k]->realrot));
 		slots[k]->tick = g_NetTick;
 	}
 }
@@ -1861,6 +1881,16 @@ u32 netmsgSvcHoverRead(struct netbuf *src, struct netclient *srccl)
 		const f32 roty = netbufReadF32(src);
 		const f32 rotx = netbufReadF32(src);
 		const f32 rotz = netbufReadF32(src);
+		f32 realrot[3][3];
+		bool rotok = true;
+		for (s32 i = 0; i < 3; ++i) {
+			for (s32 j = 0; j < 3; ++j) {
+				realrot[i][j] = netbufReadF32(src);
+				if (!(realrot[i][j] == realrot[i][j])) {
+					rotok = false;
+				}
+			}
+		}
 
 		if (src->error || srccl->state < CLSTATE_GAME || !syncid) {
 			continue;
@@ -1885,6 +1915,11 @@ u32 netmsgSvcHoverRead(struct netbuf *src, struct netclient *srccl)
 		h->roty = roty;
 		h->rotx = rotx;
 		h->rotz = rotz;
+		if (rotok) {
+			memcpy(h->realrot, realrot, sizeof(h->realrot));
+		} else {
+			memcpy(h->realrot, ((struct hovercarobj *)prop->obj)->base.realrot, sizeof(h->realrot));
+		}
 		h->tick = isnew ? 0 : 1;
 	}
 
@@ -1934,7 +1969,18 @@ void netmsgHoverClientTick(struct prop *prop)
 		}
 	}
 
-	hovercarSetNetPose(prop, &pos, rooms,
+	// a parked car faces the way its pad does while its angles stay at 0 until a script drives
+	// it, so leave the facing alone until the host's angles actually change
+	const bool turned = fabsf(netHoverAngleDiff(hov->roty, h->roty)) > 0.0001f
+		|| fabsf(netHoverAngleDiff(hov->rotx, h->rotx)) > 0.0001f
+		|| fabsf(netHoverAngleDiff(hov->rotz, h->rotz)) > 0.0001f;
+
+	if (!turned && netHoverRotDiffers(hov->base.realrot, h->realrot, 0.001f)) {
+		// turned by a script, not by driving: take the host's look as it is
+		mtx3Copy(h->realrot, hov->base.realrot);
+	}
+
+	hovercarSetNetPose(prop, &pos, rooms, turned,
 		hov->roty + netHoverAngleDiff(hov->roty, h->roty) * f,
 		hov->rotx + netHoverAngleDiff(hov->rotx, h->rotx) * f,
 		hov->rotz + netHoverAngleDiff(hov->rotz, h->rotz) * f);

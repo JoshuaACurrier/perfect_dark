@@ -33,6 +33,8 @@
 #include "game/propobj.h"
 #include "game/sparks.h"
 #include "game/footstep.h"
+#include "game/gunfx.h"
+#include "game/propsnd.h"
 #include "lib/model.h"
 #include "lib/anim.h"
 #include "system.h"
@@ -103,6 +105,8 @@ struct netchr {
 	u8 removeok;        // the server said to remove this chr
 	u8 removewarned;
 	u32 spawnflags;     // server: how a script spawned it (for someone who joins later)
+	s32 robotflash[2];  // client: a robot's gun flashes until this lvframe60 (left, right)
+	s32 robotframe;     // client: the frame its laser beams last moved on
 
 	// server: what we last sent
 	struct netchrsnap sent;
@@ -1134,6 +1138,16 @@ void netchrPuppetTick(struct chrdata *chr)
 	const f32 sincerx = netchrNow() - nc->rxtime;
 	chrSetFiring(chr, HAND_RIGHT, (nc->latestflags & NCF_FIRE_R) != 0 && sincerx < 4.f);
 	chrSetFiring(chr, HAND_LEFT, (nc->latestflags & NCF_FIRE_L) != 0 && sincerx < 4.f);
+
+	// a robot's lasers (shots come in SVC_CHR_SHOT): flashes go out by themselves and the
+	// beams move on once a frame, which its attack code does on the host
+	if (chr->unk348[0] && chr->unk348[1] && nc->robotframe != g_Vars.lvframe60) {
+		nc->robotframe = g_Vars.lvframe60;
+		for (s32 i = 0; i < 2; ++i) {
+			robotSetMuzzleFlash(chr, i, nc->robotflash[i] >= g_Vars.lvframe60);
+			beamTick(chr->unk348[i]->beam);
+		}
+	}
 }
 
 /* server -> client: SVC_CHR_SHOT */
@@ -1181,6 +1195,34 @@ u32 netmsgSvcChrShotRead(struct netbuf *src, struct netclient *srccl)
 	struct chrdata *chr = prop->chr;
 	const s32 hand = (flags & NCSHOT_LEFT) ? HAND_LEFT : HAND_RIGHT;
 	struct prop *gunprop = chrGetHeldProp(chr, hand);
+
+	if (!gunprop && chr->unk348[0] && chr->unk348[1]) {
+		// a robot's laser (see projectileCreate): the beam, the flash, the sound, the sparks
+		const s32 i = (hand == HAND_RIGHT) ? 1 : 0;
+		struct fireslotthing *slot = chr->unk348[i];
+		struct netchr *nc = netchrFor(chr);
+		struct gset gset = { WEAPON_WATCHLASER, 0, 0, FUNC_PRIMARY };
+
+		if (flags & NCSHOT_BEAM) {
+			beamCreate(slot->beam, WEAPON_WATCHLASER, &from, &to);
+		}
+		if (slot->unk08 < g_Vars.lvframe60) {
+			psStopSound(prop, PSTYPE_GENERAL, 0xffff);
+			psCreate(0, prop, SFX_8043, -1, -1, 0, 0, PSTYPE_NONE, 0, -1.0f, 0, -1, -1.0f, -1.0f, -1.0f);
+			slot->unk08 = g_Vars.lvframe60 + 8;
+		}
+		if (nc) {
+			nc->robotflash[i] = g_Vars.lvframe60 + 2;
+		}
+		if (flags & NCSHOT_HITBG) {
+			RoomNum fromrooms[8], hitrooms[8];
+			roomsCopy(prop->rooms, fromrooms);
+			func0f065e74(&from, fromrooms, &to, hitrooms);
+			bgunPlayBgHitSound(&gset, &to, -1, hitrooms);
+			sparksCreate(hitrooms[0], NULL, &to, NULL, NULL, SPARKTYPE_DEFAULT);
+		}
+		return src->error;
+	}
 
 	if (gunprop) {
 		chr->hidden2 &= ~CHRH2FLAG_FIRESOUNDDONE;
