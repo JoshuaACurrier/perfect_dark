@@ -4,7 +4,9 @@
 # -g runs the host under gdb and prints its backtrace if it crashes.
 # -j SECS: the host starts alone and the buddies join SECS seconds later (join in progress).
 # env: HOSTX / CLIENTX = extra flags, LINES_EACH, DESYNC_LINES
+# NETPORT (default 27150, not the game's 27100, so a test runs while someone plays here)
 # example: HOSTX="--net-bondkill 12" tools/nettest/cooptest.sh 0x30 80 1
+NETPORT=${NETPORT:-27150}
 set -u
 MODE=--net-coop; GDB=0; JOINAT=0
 while getopts "agj:" opt; do case "$opt" in a) MODE=--net-anti ;; g) GDB=1 ;; j) JOINAT="$OPTARG" ;; *) exit 1 ;; esac; done
@@ -26,10 +28,10 @@ run() {
 	fi
 }
 AUTOSTART=$((NC + 1)); [ "$JOINAT" -gt 0 ] && AUTOSTART=1
-run host --host --net-name Host --net-autostart $AUTOSTART $MODE $STAGE --net-autopilot 3 --net-autoquit $SECS ${HOSTX:-}
+run host --host --port $NETPORT --net-name Host --net-autostart $AUTOSTART $MODE $STAGE --net-autopilot 3 --net-autoquit $SECS ${HOSTX:-}
 /usr/bin/sleep $((5 + JOINAT))
 for i in $(seq 1 $NC); do
-	run client$i --connect 127.0.0.1 --net-name Buddy$i --net-autopilot $((6 + i)) --net-autoquit $((SECS - 4 - JOINAT)) ${CLIENTX:-}
+	run client$i --connect 127.0.0.1:$NETPORT --net-name Buddy$i --net-autopilot $((6 + i)) --net-autoquit $((SECS - 4 - JOINAT)) ${CLIENTX:-}
 	/usr/bin/sleep 1
 done
 /usr/bin/sleep $((SECS + 14 - JOINAT))

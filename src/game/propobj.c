@@ -10609,6 +10609,14 @@ void hovercarTick(struct prop *prop)
 				sparksCreate(prop->rooms[0], prop, &prop->pos, NULL, 0, SPARKTYPE_DEFAULT);
 			}
 		} else {
+#ifndef PLATFORM_N64
+			if (g_NetMode == NETMODE_CLIENT) {
+				// where it stops falling comes from its AI list, which only runs on the host:
+				// follow the host's car down
+				netmsgHoverClientTick(prop);
+				return;
+			}
+#endif
 			if (hovercar->speedtime60 == 0) {
 				hovercar->speed += 6;
 
