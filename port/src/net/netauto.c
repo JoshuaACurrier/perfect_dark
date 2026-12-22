@@ -18,7 +18,7 @@
 //                            normal ending, then a way back to the lobby); default 1
 //   --net-autokill SECS      (host) every SECS seconds, shoot the chr nearest to one of the players
 //   --net-autoko             (host) with --net-autokill, knock them out instead of shooting them
-//   --net-autocar SECS       (host) every SECS seconds, wreck every hovercar (bots, flying cars)
+//   --net-autocar SECS       (host) every SECS seconds, shoot every hovercar once (bots, flying cars)
 //   --net-body N             local player's Combat Sim character (MPBODY_* number), with its usual head
 //   --net-breakglass SECS    (host) break every pane of glass in the stage at SECS; every copy given this
 //                            flag logs how many panes are whole, to compare
@@ -609,7 +609,7 @@ static void netAutoTickKill(void)
 	}
 }
 
-/* autocar: the host wrecks every hovercar (cleaning bots, flying cars) every few seconds */
+/* autocar: the host shoots every hovercar (cleaning bots, flying cars) once every few seconds */
 
 static void netAutoTickCar(void)
 {
@@ -635,11 +635,11 @@ static void netAutoTickCar(void)
 		if (((struct hovercarobj *)prop->obj)->dead) {
 			continue;
 		}
-		objDamage(prop->obj, 1000.f, &prop->pos, WEAPON_FALCON2, g_Vars.currentplayernum);
+		objDamage(prop->obj, 1.f, &prop->pos, WEAPON_FALCON2, g_Vars.currentplayernum); // one shot: 250 damage
 		++count;
 	}
 
-	sysLogPrintf(LOG_NOTE, "NET: autocar: wrecked %d hovercar(s)", count);
+	sysLogPrintf(LOG_NOTE, "NET: autocar: shot %d hovercar(s)", count);
 }
 
 /* autoanim: every few seconds the guards near a player reload or punch (the scripted

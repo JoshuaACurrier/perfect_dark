@@ -1553,6 +1553,9 @@ u32 netmsgSvcPropDamageWrite(struct netbuf *dst, struct prop *prop, f32 damage, 
 	netbufWritePropPtr(dst, prop);
 	netbufWriteCoord(dst, pos);
 	netbufWriteF32(dst, prop->obj->damage);
+	// mission scripts change some objects' health (Chicago's taxi takes several shots), and
+	// scripts only run on the host
+	netbufWriteS16(dst, prop->obj->maxdamage);
 	netbufWriteF32(dst, damage);
 	netbufWriteS8(dst, weaponnum);
 	netbufWriteS8(dst, playernum);
@@ -1565,6 +1568,7 @@ u32 netmsgSvcPropDamageRead(struct netbuf *src, struct netclient *srccl)
 	struct prop *prop = netbufReadPropPtr(src);
 	struct coord pos; netbufReadCoord(src, &pos);
 	const f32 damagepre = netbufReadF32(src);
+	const s16 maxdamage = netbufReadS16(src);
 	const f32 damage = netbufReadF32(src);
 	const s8 weaponnum = netbufReadS8(src);
 	const s8 playernum = netbufReadS8(src);
@@ -1574,6 +1578,7 @@ u32 netmsgSvcPropDamageRead(struct netbuf *src, struct netclient *srccl)
 	}
 	if (prop && prop->obj && prop->type != PROPTYPE_PLAYER && prop->type != PROPTYPE_CHR && !src->error) {
 		prop->obj->damage = damagepre;
+		prop->obj->maxdamage = maxdamage;
 		// Whether it is flying, stuck in something or on its way out is this machine's own
 		// business. (A rocket caught in a blast on the host arrived here marked as being
 		// deleted, and vanished without going off; the host's removal message follows anyway.)
