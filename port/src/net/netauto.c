@@ -17,6 +17,7 @@
 //   --net-rounds N           (host) auto-start up to N matches in a row (each needs --net-autoabort or a
 //                            normal ending, then a way back to the lobby); default 1
 //   --net-autokill SECS      (host) every SECS seconds, shoot the chr nearest to one of the players
+//   --net-autoko             (host) with --net-autokill, knock them out instead of shooting them
 //   --net-body N             local player's Combat Sim character (MPBODY_* number), with its usual head
 //   --net-breakglass SECS    (host) break every pane of glass in the stage at SECS; every copy given this
 //                            flag logs how many panes are whole, to compare
@@ -96,6 +97,7 @@ static s32 g_NetAutoAborted = 0;
 static s32 g_NetAutoRounds = 1;
 static u32 g_NetAutoMatchTicks = 0;
 static s32 g_NetAutoKillSecs = 0;
+static s32 g_NetAutoKo = 0;
 static s32 g_NetAutoAnimSecs = 0;
 static s32 g_NetAutoAntiKillSecs = 0;
 static s32 g_NetAutoBondKillSecs = 0;
@@ -142,6 +144,7 @@ void netAutoInit(void)
 	g_NetAutoAbortSecs = sysArgGetInt("--net-autoabort", 0);
 	g_NetAutoRounds = sysArgGetInt("--net-rounds", 1);
 	g_NetAutoKillSecs = sysArgGetInt("--net-autokill", 0);
+	g_NetAutoKo = sysArgCheck("--net-autoko");
 	g_NetAutoAnimSecs = sysArgGetInt("--net-autoanim", 0);
 	g_NetAutoAntiKillSecs = sysArgGetInt("--net-antikill", 0);
 	g_NetAutoBondKillSecs = sysArgGetInt("--net-bondkill", 0);
@@ -569,7 +572,8 @@ static void netAutoTickKill(void)
 		if (chr->chrnum < 0 || !chr->prop || !chr->model || chr->prop->type != PROPTYPE_CHR) {
 			continue;
 		}
-		if (chrIsDead(chr) || chr->actiontype == ACT_DIE || chr->actiontype == ACT_DEAD) {
+		if (chrIsDead(chr) || chr->actiontype == ACT_DIE || chr->actiontype == ACT_DEAD
+				|| chr->actiontype == ACT_DRUGGEDDROP || chr->actiontype == ACT_DRUGGEDKO) {
 			continue;
 		}
 		const f32 dx = chr->prop->pos.x - player->prop->pos.x;
@@ -593,8 +597,13 @@ static void netAutoTickKill(void)
 		best->prop->pos.z - player->prop->pos.z,
 	};
 
-	sysLogPrintf(LOG_NOTE, "NET: autokill: player %d hits chr %d (syncid %u)", victimplayer, best->chrnum, best->prop->syncid);
-	chrDamageByImpact(best, 50.f, &dir, &gset, player->prop, HITPART_TORSO);
+	if (g_NetAutoKo) {
+		sysLogPrintf(LOG_NOTE, "NET: autokill: player %d knocks out chr %d (syncid %u)", victimplayer, best->chrnum, best->prop->syncid);
+		chrKnockOut(best, 0.f, HITPART_TORSO, &gset);
+	} else {
+		sysLogPrintf(LOG_NOTE, "NET: autokill: player %d hits chr %d (syncid %u)", victimplayer, best->chrnum, best->prop->syncid);
+		chrDamageByImpact(best, 50.f, &dir, &gset, player->prop, HITPART_TORSO);
+	}
 }
 
 /* autoanim: every few seconds the guards near a player reload or punch (the scripted

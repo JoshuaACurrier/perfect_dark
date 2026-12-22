@@ -289,7 +289,12 @@ static inline u8 netchrFlags(struct chrdata *chr)
 {
 	struct anim *anim = chr->model->anim;
 	u8 flags = 0;
-	if (chr->actiontype == ACT_DIE || chr->actiontype == ACT_DEAD) flags |= NCF_DEAD;
+	// knocked out (punched, tranquilised) counts too: on the host such a guard is no longer
+	// solid, and the client only knows standing (solid) or down
+	if (chr->actiontype == ACT_DIE || chr->actiontype == ACT_DEAD
+			|| chr->actiontype == ACT_DRUGGEDDROP || chr->actiontype == ACT_DRUGGEDKO) {
+		flags |= NCF_DEAD;
+	}
 	if (chr->chrflags & CHRCFLAG_HIDDEN) flags |= NCF_HIDDEN;
 	if (anim->flip) flags |= NCF_FLIP;
 	if (chr->weapons_held[HAND_RIGHT] && weaponIsGunfireVisible(chr->weapons_held[HAND_RIGHT])) flags |= NCF_FIRE_R;
@@ -1094,7 +1099,7 @@ void netchrPuppetTick(struct chrdata *chr)
 		// ACT_DIE while the host's chr is still falling: the game only plays the animation
 		// of a dying chr, not a dead one, so as ACT_DEAD the fall never played and the body
 		// sank into the floor in its standing pose
-		const s32 want = (cur.actiontype == ACT_DIE) ? ACT_DIE : ACT_DEAD;
+		const s32 want = (cur.actiontype == ACT_DIE || cur.actiontype == ACT_DRUGGEDDROP) ? ACT_DIE : ACT_DEAD;
 		if (chr->actiontype != want) {
 			if (want == ACT_DIE) {
 				memset(&chr->act_die, 0, sizeof(chr->act_die));
